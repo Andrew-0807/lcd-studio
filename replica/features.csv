@@ -1,0 +1,17 @@
+feature,area,priority,original,clone,notes
+"Drag, resize, rotate on the preview",editor,must,yes,yes,
+"Layers: reorder, lock, hide, rename",editor,must,yes,yes,
+Undo and redo,editor,must,yes,yes,
+"23 element types (text, media, gauges, clocks, audio)",elements,must,yes,yes,stickers use the image element; the progress graphic is any gauge on Track progress
+Live CAM sensors,data,must,yes,yes,
+Colors that follow sensors,style,must,yes,yes,
+"Backgrounds: color, gradient, file, URL, YouTube",background,must,yes,yes,
+GIPHY search,background,could,yes,no,needs an API key; direct links work
+Pinterest page links,background,could,yes,no,direct pinimg links work
+Weather,data,should,yes,yes,Open-Meteo
+Now playing and visualizer without a companion app,audio,should,yes,yes,built into the server
+"Preset library, import, export",library,must,yes,yes,own file format
+"Explore, gallery, likes, sharing",community,could,yes,skip,their users' content and service
+25 languages,editor,could,yes,no,English only
+Runs from a local server with a tray icon,platform,must,no,yes,requested
+"Blur, glass, filters, reactions, animations, custom CSS",effects,should,no,yes,requested

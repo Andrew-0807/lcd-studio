@@ -1,0 +1,89 @@
+<p align="center"><img src="icons/icon.png" width="112" alt=""></p>
+<h1 align="center">LCD Studio</h1>
+<p align="center">Design your own NZXT Kraken LCD screen, served from your own PC.</p>
+
+![The LCD Studio editor with a dual temperature layout](docs/editor.png)
+
+<p align="center">
+  <img src="docs/face-glass.png" width="31%" alt="Frosted glass layout with liquid, CPU and GPU temperature">
+  <img src="docs/face-temps.png" width="31%" alt="CPU and GPU temperature rings with a load chart">
+  <img src="docs/face-analog.png" width="31%" alt="Analog clock with date and CPU temperature">
+</p>
+
+## Features
+
+- **Free-form editor:** drag, resize, rotate, snap, layer, lock and hide, with undo. The LCD follows live.
+- **21 element types:** text, shapes, icons, images, GIFs, sensors, weather, five kinds of gauge and chart, clocks, dates, countdowns, cover art, now playing and audio visualizers.
+- **Live data:** CPU, GPU, RAM and liquid temperature from NZXT CAM. Colors can follow any sensor.
+- **Effects:** blur, frosted glass, brightness, saturation, hue, glow, entrance and looping animations.
+- **Reactions:** size, position, rotation, opacity and glow driven by a sensor or by sound.
+- **Backgrounds:** colors, gradients, local files, direct links and YouTube.
+- **Presets:** import and export as one file, uploaded media included.
+- **Custom CSS** per element and per preset.
+
+![The Add element menu over a frosted glass layout](docs/elements.png)
+
+## Install (Windows 10/11)
+
+You need an NZXT Kraken with an LCD, and NZXT CAM.
+
+1. Run `LCD Studio_0.1.0_x64-setup.exe` ([build it](#develop) if you don't have it). It is not signed, so SmartScreen may show a warning: **More info**, then **Run anyway**.
+2. Right-click the new tray icon and pick **Add to NZXT CAM**. If nothing happens, add `http://127.0.0.1:27880/` in CAM yourself, as a custom Web Integration for the Kraken's LCD.
+3. Left-click the tray icon to open the editor.
+
+The tray app starts with Windows. Presets and media live in `%APPDATA%\LCD Studio` and are kept when you uninstall.
+
+> [!NOTE]
+> Tested under Wine and in Chromium with simulated CAM data. Not yet confirmed on a real Kraken.
+
+## How it works
+
+| Part | What it does |
+| --- | --- |
+| `lcd-studio-server` | Tray icon and local server on `127.0.0.1:27880`. Always running, idle while no page is open. |
+| `lcd-studio` | The Tauri editor window. Runs only while it is open. |
+| `ui/` | The editor, and the LCD page at `/?kraken=1`. Each element type is a field list plus a render function in `elements.js`. |
+
+The LCD page uses NZXT's [Web Integration API](https://github.com/NZXTCorp/web-integrations-types) (`window.nzxt.v1`) and passes CAM's readings on to the editor. Without CAM, the server sends the same data shape with its own CPU, RAM and NVIDIA GPU readings.
+
+The server only listens on your PC and refuses requests from other websites. Weather comes from Open-Meteo and fonts from Google Fonts, contacted only when a layout uses them or you search for a city.
+
+## Custom CSS
+
+Per element, write declarations and nested rules:
+
+```css
+mix-blend-mode: screen;
+& text { font-style: italic; }
+```
+
+Per preset, write rules:
+
+```css
+.el[data-type="clock"] text { letter-spacing: 4px; }
+```
+
+CSS can only style its own element or preset. In an imported preset it stays off until you allow it, because CSS can load content from other websites. It needs Chromium 118 or newer.
+
+## Develop
+
+```sh
+cargo test              # server
+node --test ui/         # elements, effects, preset import
+./build-windows.sh      # Windows installer, cross-built from Linux
+```
+
+The build script lists the tools it needs. The installer ends up in `target/x86_64-pc-windows-msvc/release/bundle/nsis/`. On Linux, `cargo run --bin lcd-studio-server` serves the editor without the tray icon or audio.
+
+Browser tests overwrite the saved presets, so run them against a throwaway home folder:
+
+```sh
+cargo build && (cd tests && npm install && npx playwright-core install chromium-headless-shell)
+export T=$(mktemp -d)
+HOME=$T target/debug/lcd-studio-server &
+STATE=$T/.local/share/lcd-studio/state.json node tests/editor.mjs    # then tests/effects.mjs
+```
+
+## Credits
+
+Inspired by [NZXT-ESC](https://github.com/mrgogo7/nzxt-esc) by mRGogo; written from scratch, with none of its code or assets. Icons by [Lucide](https://lucide.dev) (ISC). Not affiliated with NZXT or NZXT-ESC.

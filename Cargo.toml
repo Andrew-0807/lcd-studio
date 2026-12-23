@@ -1,0 +1,30 @@
+[package]
+name = "lcd-studio"
+version = "0.1.0"
+edition = "2024"
+default-run = "lcd-studio"
+
+# Two binaries: lcd-studio (Tauri window, runs only while open) and
+# lcd-studio-server (tray + local server, always running, links no webview).
+[dependencies]
+axum = "0.8"
+nvml-wrapper = "0.13"
+serde_json = "1"
+sysinfo = { version = "0.40", default-features = false, features = ["system", "component"] }
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+tokio = { version = "1", features = ["fs", "net", "rt", "sync"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tower-http = { version = "0.6", features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+cpal = "0.18"
+tray-icon = "0.27"
+windows = { version = "0.62", features = ["Foundation", "Media_Control", "Storage_Streams", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[profile.release]
+lto = "thin"
+strip = true
