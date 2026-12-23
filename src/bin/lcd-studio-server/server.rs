@@ -94,7 +94,7 @@ pub fn router(hub: Arc<Hub>) -> Router {
 
 const CSP: &str = "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; \
     font-src https://fonts.gstatic.com; img-src * data: blob:; media-src *; \
-    connect-src 'self' data: https://api.open-meteo.com https://geocoding-api.open-meteo.com; \
+    connect-src 'self' data: ws://localhost:27871 https://api.open-meteo.com https://geocoding-api.open-meteo.com; \
     frame-src https://www.youtube-nocookie.com";
 
 /// Other websites can reach 127.0.0.1 too: refuse rebound host names and cross-site writes.
@@ -133,6 +133,7 @@ async fn asset(UrlPath(file): UrlPath<String>) -> Response {
         "stage.js" "text/javascript",
         "elements.js" "text/javascript",
         "nzxt.js" "text/javascript",
+        "nowplaying.js" "text/javascript",
         "lucide.svg" "image/svg+xml",
     }
 }

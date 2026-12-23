@@ -10,9 +10,22 @@ Generated from the app by `node face.mjs reference`. Do not edit.
 | --- | --- | --- | --- |
 | `x` | X | -640 to 1280 | `320` |
 | `y` | Y | -640 to 1280 | `320` |
-| `w` | Width | 4 to 1280 | `200` |
-| `h` | Height | 4 to 1280 | `60` |
+| `w` | Width | 4 to 640 | `200` |
+| `h` | Height | 4 to 640 | `60` |
 | `rot` | Rotation | -360 to 360 | `0` |
+
+### Border
+
+| Field | Meaning | Values | Default |
+| --- | --- | --- | --- |
+| `borderW` | Width | 0 to 60 | `0` |
+| `borderFill` | Border color | paint | solid `"#ffffffff"` |
+| `borderRadius` | Corners (not for shapes) | 0 to 320 | `16` |
+| `borderLine` | Line | `"solid"`, `"dashes"`, `"dots"`, `"comet"` | `"solid"` |
+| `borderTime` | Lap time (s), 0 = still | 0 to 60 | `6` |
+| `borderGlow` | Glow | 0 to 60 | `0` |
+| `breathe` | Breathing | 0 to 100 | `0` |
+| `breatheTime` | Breath time (s) | 0.2 to 60 | `4` |
 
 ### Effects
 
@@ -27,6 +40,7 @@ Generated from the app by `node face.mjs reference`. Do not edit.
 | `hue` | Hue shift | -180 to 180 | `0` |
 | `glass` | Frosted glass | 0 to 60 | `0` |
 | `glassRadius` | Glass corners | 0 to 320 | `16` |
+| `glassTint` | Glass tint | `#rrggbbaa` | `"#ffffff26"` |
 
 ### Animation
 
@@ -35,7 +49,7 @@ Generated from the app by `node face.mjs reference`. Do not edit.
 | `enter` | Entrance | `"none"`, `"fade"`, `"zoom"`, `"up"`, `"down"`, `"left"`, `"right"` | `"none"` |
 | `enterTime` | Entrance time (s) | 0.1 to 10 | `0.8` |
 | `enterDelay` | Entrance delay (s) | 0 to 10 | `0` |
-| `loop` | Loop | `"none"`, `"pulse"`, `"fade"`, `"spin"`, `"float"` | `"none"` |
+| `loop` | Loop | `"none"`, `"pulse"`, `"fade"`, `"spin"`, `"float"`, `"hue"` | `"none"` |
 | `loopTime` | Loop time (s) | 0.2 to 60 | `3` |
 | `loopAmount` | Loop strength | 0 to 100 | `20` |
 
@@ -88,8 +102,6 @@ Content. Default size 200 × 200.
 | `kind` | Shape | `"rect"`, `"ellipse"`, `"triangle"` | `"rect"` |
 | `radius` | Corner radius | 0 to 320 | `16` |
 | `fill` | Fill | paint | solid `"#1f2a30ff"` |
-| `strokeW` | Border width | 0 to 60 | `0` |
-| `stroke` | Border color | `#rrggbbaa` | `"#ffffffff"` |
 
 ### `icon`: Icon
 

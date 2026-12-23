@@ -67,22 +67,33 @@ export function scaleColor(stops, value, stepped) {
   const to = channels(s[i + 1][1]);
   return '#' + channels(s[i][1]).map((a, k) => Math.round(a + (to[k] - a) * t).toString(16).padStart(2, '0')).join('');
 }
-export const solid = color => ({ mode: 'solid', color, color2: '#6366f1ff', angle: 90, sensor: 'cpuTemp', stops: SCALES.Classic, stepped: false });
+export const solid = color => ({ mode: 'solid', color, color2: '#6366f1ff', angle: 90, sensor: 'cpuTemp', stops: SCALES.Classic, stepped: false, motion: 'none', time: 6 });
+export const MOTIONS = { none: 'None', rotate: 'Rotate', flow: 'Flow', blend: 'Blend colors' };
+// Moving gradients read their progress (0 to 1) from a CSS variable animated on a lasting wrapper,
+// so redrawing the element does not restart them.
+const moving = (p, name) => p?.mode === 'gradient' && p.motion !== 'none' && `${name} ${p.time}s linear infinite`;
 
 // Gradients use canvas units so they stay put while a gauge fills up.
-function paint(p, el, ctx) {
+function paint(p, el, ctx, progress = '--fill-t') {
   if (p.mode === 'none') return { def: '', ref: 'none' };
   if (p.mode === 'sensor') return { def: '', ref: scaleColor(p.stops, sensorValue(p.sensor, ctx), p.stepped) };
   if (p.mode !== 'gradient') return { def: '', ref: p.color };
   const a = (p.angle * Math.PI) / 180, x = (Math.sin(a) * el.w) / 2, y = (-Math.cos(a) * el.h) / 2, cx = el.w / 2, cy = el.h / 2;
-  const id = `p-${el.id}`;
+  const id = `p-${el.id}`, t = `var(${progress})`, slide = p.motion === 'flow' || p.motion === 'blend';
+  const k = p.motion === 'blend' ? 8 : 1; // stretched so far that the whole element shows about one color
+  const move = p.motion === 'rotate' ? `transform:translate(${cx}px,${cy}px) rotate(calc(${t} * 1turn)) translate(${-cx}px,${-cy}px)`
+    : slide ? `transform:translate(calc(${t} * ${4 * k * x}px),calc(${t} * ${4 * k * y}px))` : '';
   return {
     ref: `url(#${id})`,
-    def: html`<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${cx - x}" y1="${cy - y}" x2="${cx + x}" y2="${cy + y}"><stop stop-color="${p.color}"/><stop offset="1" stop-color="${p.color2}"/></linearGradient>`,
+    def: html`<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${cx - k * x}" y1="${cy - k * y}" x2="${cx + k * x}" y2="${cy + k * y}" spreadMethod="${slide ? 'reflect' : 'pad'}" style="${move}"><stop stop-color="${p.color}"/><stop offset="1" stop-color="${p.color2}"/></linearGradient>`,
   };
 }
 export function backgroundCss(p, ctx) {
-  return p.mode === 'gradient' ? `linear-gradient(${p.angle}deg, ${p.color}, ${p.color2})` : paint(p, { w: 0, h: 0 }, ctx).ref;
+  if (p.mode !== 'gradient') return paint(p, { w: 0, h: 0 }, ctx).ref;
+  const run = moving(p, 'fill-t'), k = p.motion === 'blend' ? 8 : 1, at = n => `calc(${100 * k * n}% + var(--fill-t) * ${200 * k}%)`;
+  if (!run) return `linear-gradient(${p.angle}deg, ${p.color}, ${p.color2})`;
+  return (p.motion === 'rotate' ? `linear-gradient(calc(${p.angle}deg + var(--fill-t) * 1turn), ${p.color}, ${p.color2})`
+    : `repeating-linear-gradient(${p.angle}deg, ${p.color} ${at(0)}, ${p.color2} ${at(1)}, ${p.color} ${at(2)})`) + `;animation:${run}`;
 }
 
 // ---------- fields ----------
@@ -100,16 +111,24 @@ export const CSS_FIELD = F('css', 'css', 'Custom CSS', '');
 export const COMMON_GROUPS = {
   Position: [
     num('x', 'X', 320, -SIZE, 2 * SIZE), num('y', 'Y', 320, -SIZE, 2 * SIZE),
-    num('w', 'Width', 200, 4, 2 * SIZE), num('h', 'Height', 60, 4, 2 * SIZE), num('rot', 'Rotation', 0, -360, 360),
+    num('w', 'Width', 200, 4, SIZE), num('h', 'Height', 60, 4, SIZE), num('rot', 'Rotation', 0, -360, 360),
+  ],
+  Border: [
+    num('borderW', 'Width', 0, 0, 60), F('paint', 'borderFill', 'Border color', solid('#ffffffff')), num('borderRadius', 'Corners (not for shapes)', 16, 0, 320),
+    sel('borderLine', 'Line', 'solid', { solid: 'Solid', dashes: 'Moving dashes', dots: 'Moving dots', comet: 'Running light' }), num('borderTime', 'Lap time (s), 0 = still', 6, 0, 60, 0.1),
+    num('borderGlow', 'Glow', 0, 0, 60), num('breathe', 'Breathing', 0, 0, 100), num('breatheTime', 'Breath time (s)', 4, 0.2, 60, 0.1),
   ],
   Effects: [
     num('opacity', 'Opacity', 1, 0, 1, 0.05), num('shadow', 'Shadow / glow', 0, 0, 60), color('shadowColor', 'Shadow color', '#000000ff'),
-    num('blur', 'Blur', 0, 0, 60), ...FILTERS, num('glass', 'Frosted glass', 0, 0, 60), num('glassRadius', 'Glass corners', 16, 0, 320),
+    num('blur', 'Blur', 0, 0, 60), ...FILTERS,
+    // 0 is off; the editor shows a switch that turns it on at 14 and reveals the fields under it. Shapes use their own corners and fill.
+    F('number', 'glass', 'Frosted glass', 0, { min: 0, max: 60, step: 1, on: 14, onLabel: 'Glass blur' }),
+    { ...num('glassRadius', 'Glass corners', 16, 0, 320), under: 'glass' }, { ...color('glassTint', 'Glass tint', '#ffffff26'), under: 'glass' },
   ],
   Animation: [
     sel('enter', 'Entrance', 'none', { none: 'None', fade: 'Fade in', zoom: 'Zoom in', up: 'Slide up', down: 'Slide down', left: 'Slide left', right: 'Slide right' }),
     num('enterTime', 'Entrance time (s)', 0.8, 0.1, 10, 0.1), num('enterDelay', 'Entrance delay (s)', 0, 0, 10, 0.1),
-    sel('loop', 'Loop', 'none', { none: 'None', pulse: 'Pulse', fade: 'Fade', spin: 'Spin', float: 'Float' }),
+    sel('loop', 'Loop', 'none', { none: 'None', pulse: 'Pulse', fade: 'Fade', spin: 'Spin', float: 'Float', hue: 'Color cycle' }),
     num('loopTime', 'Loop time (s)', 3, 0.2, 60, 0.1), num('loopAmount', 'Loop strength', 20, 0, 100),
   ],
   'React to sensors or sound': [F('reactive', 'react', 'Reactions', [])],
@@ -145,15 +164,18 @@ export function look(e, ctx) {
   const r = reactive(e.react, ctx), glow = Math.max(0, e.shadow + r.shadow);
   const opacity = `opacity:calc(${Math.min(1, Math.max(0, e.opacity * r.opacity))} * var(--enter-fade) * var(--loop-fade));`;
   const speed = e.react.some(x => x.sensor.startsWith('audio')) ? 0.08 : 0.6;
-  const shape = e.type !== 'shape' ? `border-radius:${e.glassRadius}px;`
+  const shape = e.type !== 'shape' ? `border-radius:${e.glassRadius}px;background:${e.glassTint};`
     : e.kind === 'rect' ? `border-radius:${e.radius}px;` : e.kind === 'ellipse' ? 'border-radius:50%;' : 'clip-path:polygon(50% 0,100% 100%,0 100%);';
   const filter = [filters(e), glow && `drop-shadow(0 0 ${glow / 2}px ${e.shadowColor})`].filter(Boolean).join(' ');
+  const border = e.borderW > 0;
+  const running = [moving(e.fill, 'fill-t'), border && moving(e.borderFill, 'edge-t'), border && e.borderLine !== 'solid' && e.borderTime && `lap ${e.borderTime}s linear infinite`,
+    border && e.breathe && `breath ${e.breatheTime}s ease-in-out infinite`].filter(Boolean).join(',');
   return {
     react: e.react.length ? `transform:translate(${r.x}px,${r.y}px) rotate(${r.rot}deg) scale(${Math.max(0, r.scale)});transition:transform ${speed}s linear;` : '',
     enter: e.enter === 'none' ? '' : `animation:enter-${e.enter} ${e.enterTime}s ${e.enterDelay}s ease-out both;`,
-    loop: e.loop === 'none' ? '' : `--amount:${e.loopAmount};animation:loop-${e.loop} ${e.loopTime}s ${e.loop === 'spin' ? 'linear' : 'ease-in-out'} infinite;`,
+    loop: e.loop === 'none' ? '' : `--amount:${e.loopAmount};animation:loop-${e.loop} ${e.loopTime}s ${e.loop === 'spin' || e.loop === 'hue' ? 'linear' : 'ease-in-out'} infinite;`,
     glass: e.glass ? `${opacity}${shape}backdrop-filter:blur(${e.glass}px);` : 'display:none;',
-    fx: opacity + (filter && `filter:${filter};`) + (e.react.length ? `transition:opacity ${speed}s linear,filter ${speed}s linear;` : ''),
+    fx: opacity + (filter && `filter:${filter};`) + (e.react.length ? `transition:opacity ${speed}s linear,filter ${speed}s linear;` : '') + (running && `animation:${running};`),
   };
 }
 const TYPO = [
@@ -293,19 +315,36 @@ export function mediaTag(src, style) {
 const FIT = sel('fit', 'Fit', 'cover', { cover: 'Fill', contain: 'Fit inside', fill: 'Stretch' });
 const boxed = markup => html`<foreignObject width="100%" height="100%">${markup}</foreignObject>`;
 
+// The border runs inside the element's box; a shape's follows the shape. Lengths along it are 0 to 100.
+function outline(d) {
+  const s = d.borderW, w = Math.max(0, d.w - s), h = Math.max(0, d.h - s), shape = d.type === 'shape';
+  if (shape ? d.kind === 'ellipse' : ['circle', 'vinyl'].includes(d.style)) return html`<ellipse cx="${d.w / 2}" cy="${d.h / 2}" rx="${w / 2}" ry="${h / 2}" pathLength="100"/>`;
+  if (shape && d.kind === 'triangle') return html`<polygon points="${d.w / 2},${s / 2} ${d.w - s / 2},${d.h - s / 2} ${s / 2},${d.h - s / 2}" pathLength="100"/>`;
+  return html`<rect x="${s / 2}" y="${s / 2}" width="${w}" height="${h}" rx="${shape ? d.radius : d.borderRadius}" pathLength="100"/>`;
+}
+function border(d, ctx) {
+  if (!d.borderW) return html``;
+  const p = paint(d.borderFill, { id: `${d.id}-border`, w: d.w, h: d.h }, ctx, '--edge-t');
+  const gap = n => 100 / Math.max(2, Math.round((2 * (d.w + d.h)) / (n * d.borderW))); // a whole number per lap, so no seam
+  const line = (dash, from = 0, opacity = 1) => html`<g stroke-dasharray="${dash}" opacity="${opacity}" style="stroke-dashoffset:calc((${from} - var(--lap)) * 1px)">${outline(d)}</g>`;
+  const lines = {
+    solid: () => outline(d), dashes: () => line(`${gap(6) * 0.6} ${gap(6) * 0.4}`), dots: () => line(`0 ${gap(2.2)}`),
+    comet: () => [[36, 0.25], [24, 0.4], [12, 1]].map(([long, opacity]) => line(`${long} ${100 - long}`, long, opacity)), // tails that end at one head
+  }[d.borderLine]();
+  return html`${p.def}<g class="border" fill="none" stroke="${p.ref}" stroke-width="${d.borderW}" stroke-linejoin="round" stroke-linecap="${d.borderLine === 'solid' || d.borderLine === 'dashes' ? 'butt' : 'round'}" style="opacity:calc(1 - var(--breath) * ${d.breathe / 100})">
+    ${d.borderGlow > 0 && html`<g style="filter:blur(${d.borderGlow / 3}px)">${lines}</g>`}${lines}</g>`;
+}
+
 // ---------- the element types ----------
-const T = (group, name, size, fields, render) => ({ group, name, size, fields, render });
+const T = (group, name, size, fields, render) => ({ group, name, size, fields, render: (d, c) => html`${render(d, c)}${border(d, c)}` });
 export const TYPES = {
   text: T('Content', 'Text', [300, 70], [text('text', 'Text', 'Your text'), ...TYPO], (d, c) => label(d, c, d.text)),
   shape: T('Content', 'Shape', [200, 200], [
     sel('kind', 'Shape', 'rect', { rect: 'Rectangle', ellipse: 'Ellipse', triangle: 'Triangle' }), num('radius', 'Corner radius', 16, 0, 320),
-    fillF('#1f2a30ff', 'Fill'), num('strokeW', 'Border width', 0, 0, 60), color('stroke', 'Border color', '#ffffffff'),
+    fillF('#1f2a30ff', 'Fill'),
   ], (d, c) => {
-    const p = paint(d.fill, d, c), s = d.strokeW, w = Math.max(0, d.w - s), h = Math.max(0, d.h - s);
-    const shape = d.kind === 'ellipse' ? html`<ellipse cx="${d.w / 2}" cy="${d.h / 2}" rx="${w / 2}" ry="${h / 2}"/>`
-      : d.kind === 'triangle' ? html`<polygon points="${d.w / 2},${s / 2} ${d.w - s / 2},${d.h - s / 2} ${s / 2},${d.h - s / 2}"/>`
-      : html`<rect x="${s / 2}" y="${s / 2}" width="${w}" height="${h}" rx="${d.radius}"/>`;
-    return html`${p.def}<g fill="${p.ref}" stroke="${d.stroke}" stroke-width="${s}" stroke-linejoin="round">${shape}</g>`;
+    const p = paint(d.fill, d, c);
+    return html`${p.def}<g fill="${p.ref}">${outline(d)}</g>`;
   }),
   icon: T('Content', 'Icon', [96, 96], [F('icon', 'icon', 'Icon', 'cpu'), fillF('#ffffffff'), num('strokeW', 'Line width', 2, 0.5, 4, 0.25)], (d, c) => icon(d, c, d.icon, d.strokeW)),
   image: T('Content', 'Image, GIF or sticker', [240, 240], [F('media', 'src', 'Source', ''), FIT, num('radius', 'Corner radius %', 0, 0, 50)],
@@ -431,6 +470,7 @@ function clean(v, f) {
         color: okColor(v?.color, f.def.color), color2: okColor(v?.color2, f.def.color2),
         angle: okNumber(v?.angle, { min: 0, max: 360, def: 90 }), sensor: Object.hasOwn(SENSORS, v?.sensor) ? v.sensor : 'cpuTemp',
         stops: stops.length ? stops : structuredClone(f.def.stops), stepped: v?.stepped === true,
+        motion: Object.hasOwn(MOTIONS, v?.motion) ? v.motion : 'none', time: okNumber(v?.time, { min: 0.2, max: 60, def: 6 }),
       };
     }
     default: return typeof v === 'string' ? v : f.def;
@@ -441,6 +481,8 @@ export const newId = () => Array.from(crypto.getRandomValues(new Uint32Array(2))
 const okId = id => (typeof id === 'string' && /^[a-z0-9]+$/i.test(id) ? id : newId());
 export function element(type, props = {}) {
   const t = TYPES[type];
+  // Shapes saved before 0.2.1 kept their border in strokeW and stroke.
+  if (type === 'shape' && props.strokeW && props.borderW === undefined) props = { ...props, borderW: props.strokeW, borderFill: solid(okColor(props.stroke, '#ffffffff')) };
   return { id: okId(props.id), type, name: String(props.name || t.name), hidden: props.hidden === true, locked: props.locked === true, ...cleanAll([...COMMON, ...t.fields], { w: t.size[0], h: t.size[1], ...props }) };
 }
 export function preset(p) {

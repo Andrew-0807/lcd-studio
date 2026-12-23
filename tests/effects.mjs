@@ -42,5 +42,11 @@ try{
    const shown=()=>ev(ed,`return getComputedStyle(document.querySelector('.stage .el')).fontStyle`);
    await ed.keyboard.type('font-style: italic;'); await sleep(300); assert.equal(await shown(),'italic'); assert.equal(await ev(ed,`return document.activeElement.tagName`),'TEXTAREA');
    await ed.keyboard.type(' }} x'); await sleep(300); assert.equal(await shown(),'italic'); assert.match(await ev(ed,`return document.querySelector('.problem').textContent`),/not used/); });
+ await step('frosted glass is a switch that reveals its settings',async()=>{ const pick=async type=>{ await click(ed,'#add-menu section button',type); await sleep(300); };
+   const labels=()=>ev(ed,`return [...document.querySelectorAll('.right label')].map(l=>l.textContent).filter(t=>t.startsWith('Glass'))`), flip=async()=>{ await ev(ed,`document.querySelector('#switch-glass').click()`); await sleep(400); return active(saved()).elements.at(-1); };
+   await click(ed,'.left button','New preset'); await pick('Text'); assert.deepEqual(await labels(),[]); assert.equal((await flip()).glass,14); assert.deepEqual(await labels(),['Glass blur','Glass corners','Glass tint']);
+   assert.equal(await ev(ed,`return ${css('.glass','background-color')}`),'rgba(255, 255, 255, 0.15)'); await shot(ed,'fx-switch'); assert.equal((await flip()).glass,0); assert.deepEqual(await labels(),[]);
+   await pick('Shape'); const e=await flip(); assert.deepEqual([e.glass,e.fill.color],[14,'#1f2a3055']); assert.deepEqual(await labels(),['Glass blur']);
+   await click(ed,'header button','Undo (Ctrl+Z)'); await sleep(400); const u=active(saved()).elements.at(-1); assert.deepEqual([u.glass,u.fill.color],[0,'#1f2a30ff']); });
  console.log('console errors:',logs);
 } finally { await close(); }

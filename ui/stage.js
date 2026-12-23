@@ -1,8 +1,15 @@
 // Live data and drawing, shared by the LCD page and the editor preview.
+import { connectPlayer, player } from './nowplaying.js';
 import { onMonitoring } from './nzxt.js';
 import { TYPES, SENSORS, WEATHER_QUERY, backgroundCss, filters, loadState, look, mediaTag, needsAudio, sensorValue, str } from './elements.js';
 
-export const ctx = { now: Date.now(), history: {}, icons: new Map(), weather, gpu: 'auto' };
+const own = {}; // the server's readings, used while NowPlaying.WebSocket sends nothing
+export const ctx = {
+  now: Date.now(), history: {}, icons: new Map(), weather, gpu: 'auto',
+  get media() { return player.media ?? own.media; },
+  get mediaAt() { return player.media ? player.mediaAt : own.mediaAt; },
+  get audio() { return Date.now() - player.audioAt < 3000 ? player.audio : own.audio; },
+};
 let redraw = () => {};
 
 let queued;
@@ -37,10 +44,10 @@ export function updateAudio() {
   const wanted = needsAudio(ctx.state.presets.find(p => p.id === ctx.state.active));
   if (wanted && !audio) {
     audio = new EventSource('/api/audio');
-    audio.addEventListener('audioVisualizer', e => { ctx.audio = JSON.parse(e.data); refresh(); });
+    audio.addEventListener('audioVisualizer', e => { own.audio = JSON.parse(e.data); refresh(); });
   } else if (!wanted && audio) {
     audio.close();
-    audio = ctx.audio = undefined;
+    audio = own.audio = undefined;
   }
 }
 
@@ -49,7 +56,8 @@ export function connect(draw, onState = raw => raw && setState(loadState(raw))) 
   // Opened here, not at import: the first event is the saved state and must find its listener.
   const events = new EventSource('/api/events');
   events.addEventListener('state', e => onState(JSON.parse(e.data)));
-  events.addEventListener('nowPlaying', e => { ctx.media = JSON.parse(e.data); ctx.mediaAt = Date.now(); refresh(); });
+  events.addEventListener('nowPlaying', e => { own.media = JSON.parse(e.data); own.mediaAt = Date.now(); refresh(); });
+  connectPlayer(type => { if (type === 'nowPlaying' || audio) refresh(); });
   onMonitoring(events, data => {
     ctx.data = data;
     ctx.now = Date.now();

@@ -14,7 +14,7 @@ user's real screen. The user describes the look; elements, positions, timing and
 
 ## Steps
 
-You need a terminal on the PC that runs LCD Studio (0.2.0 or newer), Node 22 or newer, and Edge or Chrome.
+You need a terminal on the PC that runs LCD Studio (0.2.1 or newer), Node 22 or newer, and Edge or Chrome.
 Run `face.mjs` from this skill's folder.
 
 1. **Settle the idea.** Take style, readings and mood from the request and fill the gaps yourself. Ask only
@@ -85,6 +85,7 @@ Leave out every field that keeps its default.
 | --- | --- |
 | Solid | `{ "mode": "solid", "color": "#2dd4bfff" }` |
 | Gradient | `{ "mode": "gradient", "color": "#f5b942ff", "color2": "#ef4444ff", "angle": 90 }` |
+| Moving gradient | a gradient plus `"motion": "rotate"`, `"flow"` or `"blend"`, and `"time": 6` (seconds per round) |
 | Follows a sensor | `{ "mode": "sensor", "sensor": "cpuTemp", "stops": [[40, "#38bdf8ff"], [85, "#ef4444ff"]], "stepped": false }` |
 | None | `{ "mode": "none" }` |
 
@@ -108,7 +109,11 @@ Use these built-in tools first. They need no CSS and no permission.
 - **Entrance:** `enter`, `enterTime`, `enterDelay`. Raise the delay in steps of about 0.15 s across elements.
   It plays when the face appears.
 - **Loop:** `loop`, `loopTime`, `loopAmount`. The amount is percent for `pulse` and `fade`, pixels for `float`,
-  and unused by `spin`.
+  and unused by `spin` and `hue` (cycles through all colors).
+- **Border:** every element has one; set `borderW`. `borderFill` is a paint, so it can be a moving gradient or
+  follow a sensor. `borderLine` makes `dashes` or `dots` travel, or a `comet` run around in `borderTime` seconds.
+  `borderGlow` lights it up and `breathe` (percent) fades it in and out. Shapes and round covers get a border
+  that follows them; elsewhere `borderRadius` rounds its corners.
 - **Reactions:** `react`, up to 12 per element. The reading's `min`–`max` is mapped onto `from`–`to`:
 
 ```json
@@ -155,7 +160,8 @@ Each element is built like this; every layer handles one kind of motion so they 
   `&::before { content: ""; position: absolute; inset: 0; background: conic-gradient(…); }`.
 - **Rings:** add `border-radius: 50%` and
   `mask: radial-gradient(closest-side, #0000 calc(100% - 14px), #000 calc(100% - 13px))`.
-- **Frosted glass** needs something behind it. It stops working if CSS puts `opacity`, `filter` or a mask on
+- **Frosted glass** (`glass`, about 14) needs something behind it. `glassTint` colors it; a shape uses its `fill`
+  instead, which must be see-through. It stops working if CSS puts `opacity`, `filter` or a mask on
   `.el`, `.react`, `.enter`, `.loop` or `.layers`.
 - CSS cannot read sensor values. Use reactions and sensor paint for that, and put CSS on top.
 - `@import`, `@font-face`, scripts and styling anything outside the face do not work. For fonts, set `font` to

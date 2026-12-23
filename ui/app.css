@@ -26,6 +26,17 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 "Seg
 @keyframes enter-down { from { --enter-fade: 0; transform: translateY(-120px); } }
 @keyframes enter-left { from { --enter-fade: 0; transform: translateX(120px); } }
 @keyframes enter-right { from { --enter-fade: 0; transform: translateX(-120px); } }
+@property --loop-hue { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
+@property --fill-t { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --edge-t { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --lap { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --breath { syntax: "<number>"; inherits: true; initial-value: 0; }
+@keyframes fill-t { to { --fill-t: 1; } }
+@keyframes edge-t { to { --edge-t: 1; } }
+@keyframes lap { to { --lap: 100; } }
+@keyframes breath { 50% { --breath: 1; } }
+@keyframes loop-hue { to { --loop-hue: 360deg; } }
+.loop[style*="loop-hue"] svg { filter: hue-rotate(var(--loop-hue)); }
 @keyframes loop-pulse { 50% { transform: scale(calc(1 + var(--amount) / 100)); } }
 @keyframes loop-fade { 50% { --loop-fade: calc(1 - var(--amount) / 100); } }
 @keyframes loop-spin { to { transform: rotate(1turn); } }

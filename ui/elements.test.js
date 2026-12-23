@@ -58,10 +58,24 @@ test('saved ids survive a reload, duplicates do not', () => {
   assert.deepEqual(again.presets[0], p);
   assert.equal(again.active, p.id);
   assert.notEqual(element('text').id, element('text').id);
+  assert.deepEqual([element('shape', { w: 1280 }).w, element('shape', { h: 641 }).h], [640, 640]); // never larger than the screen
   assert.equal(new Set(starters().map(q => q.id)).size, 3);
   const dup = preset({ elements: [p.elements[0], p.elements[0]] });
   assert.notEqual(dup.elements[0].id, dup.elements[1].id);
   assert.equal(loadState({ presets: [], active: 'x' }).presets.length, 3);
+});
+
+test('borders and moving gradients', () => {
+  const fill = { mode: 'gradient', motion: 'flow', time: 2 };
+  for (const type of Object.keys(TYPES)) for (const borderLine of ['solid', 'dashes', 'dots', 'comet']) {
+    const e = element(type, { borderW: 8, borderLine, borderFill: { ...fill, motion: 'rotate' }, borderGlow: 9, breathe: 50 }), out = str(TYPES[type].render(e, ctx));
+    assert.match(out, /class="border"/);
+    assert.doesNotMatch(out, /NaN|undefined/);
+  }
+  assert.match(look(element('shape', { fill, borderW: 4, borderLine: 'comet', breathe: 50 }), ctx).fx, /animation:fill-t 2s linear infinite,lap 6s linear infinite,breath 4s ease-in-out infinite;/);
+  assert.doesNotMatch(look(element('shape', { borderLine: 'comet', breathe: 50 }), ctx).fx, /animation/); // no border, nothing runs
+  const old = element('shape', { strokeW: 5, stroke: '#ff0000ff' });
+  assert.deepEqual([old.borderW, old.borderFill.color], [5, '#ff0000ff']);
 });
 
 test('reactions map a reading onto a range, and combine', () => {
@@ -83,7 +97,9 @@ test('effects and animations become styles', () => {
   assert.match(l.enter, /enter-zoom 0\.8s/);
   assert.equal(look(element('text'), ctx).react, '');
   assert.equal(filters(element('text')), '');
+  assert.match(l.glass, /background:#ffffff26/);
   assert.match(look(element('shape', { kind: 'ellipse', glass: 5 }), ctx).glass, /radius:50%/);
+  assert.doesNotMatch(look(element('shape', { glass: 5 }), ctx).glass, /background/); // its fill is the tint
 });
 test('reactions are cleaned, and audio ones request audio', () => {
   const e = element('text', { react: [{ prop: 'scale', sensor: 'audioBass', min: 'x', to: Infinity }, { prop: 'evil', sensor: 'cpuLoad' }, null] });

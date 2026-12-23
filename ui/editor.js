@@ -1,4 +1,4 @@
-import { BACKGROUND, COMMON_GROUPS, CSS_FIELD, REACTIONS, SCALES, SENSORS, SIZE, TYPES, element, hasCss, importedPreset, loadState, newId, preset, starters } from './elements.js';
+import { BACKGROUND, COMMON, COMMON_GROUPS, CSS_FIELD, MOTIONS, REACTIONS, SCALES, SENSORS, SIZE, TYPES, element, hasCss, importedPreset, loadState, newId, preset, starters } from './elements.js';
 import { Stage, connect, cssProblem, ctx, refresh, setState, updateAudio } from './stage.js';
 
 const LISTS = {
@@ -220,6 +220,7 @@ function control(f, o, prefix = '') {
   const row = (...c) => h('label', { className: 'row' }, h('span', {}, f.label), ...c);
   switch (f.kind) {
     case 'number': {
+      if (f.on) return switchControl(f, o);
       const input = h('input', { type: 'number', min: f.min, max: f.max, step: f.step, value: o[f.key] });
       const range = f.max - f.min <= 720 && h('input', { type: 'range', min: f.min, max: f.max, step: f.step, value: o[f.key], tabIndex: -1, 'aria-hidden': true });
       const change = (from, to) => () => {
@@ -259,6 +260,20 @@ function control(f, o, prefix = '') {
     }
   }
 }
+// An effect that is off at 0: its strength and the fields under it show only while it is on.
+function switchControl(f, o) {
+  const under = o.type === 'shape' ? [] : COMMON.filter(x => x.under === f.key);
+  const toggle = h('input', { type: 'checkbox', id: `switch-${f.key}`, checked: o[f.key] > 0, onchange: () => {
+    edit(() => {
+      o[f.key] = toggle.checked ? f.on : 0;
+      // A solid fill would hide the glass behind it.
+      if (toggle.checked && o.type === 'shape' && o.fill.mode === 'solid' && parseInt(o.fill.color.slice(7), 16) > 0x80) o.fill.color = o.fill.color.slice(0, 7) + '55';
+    });
+    inspector();
+    document.getElementById(toggle.id).focus();
+  } });
+  return h('div', {}, h('label', { className: 'row' }, h('span', {}, f.label), toggle), o[f.key] > 0 && [control({ ...f, on: undefined, label: f.onLabel, min: 1 }, o), ...under.map(x => control(x, o))]);
+}
 function colorInputs(value, set, label) {
   const c = h('input', { type: 'color', value: value.slice(0, 7), 'aria-label': label });
   const a = h('input', { type: 'range', min: 0, max: 255, value: parseInt(value.slice(7), 16), 'aria-label': `${label} opacity`, title: 'Opacity' });
@@ -274,7 +289,8 @@ function paintControl(f, o, key) {
       Object.entries({ solid: 'Solid', gradient: 'Gradient', sensor: 'Follows a sensor', none: 'None' }).map(([value, t]) => h('option', { value, selected: p.mode === value }, t)));
     const parts = {
       none: () => [], solid: () => [sub('color', 'color', 'Color')],
-      gradient: () => [sub('color', 'color', 'From'), sub('color', 'color2', 'To'), sub('number', 'angle', 'Angle', { min: 0, max: 360, step: 1 })],
+      gradient: () => [sub('color', 'color', 'From'), sub('color', 'color2', 'To'), sub('number', 'angle', 'Angle', { min: 0, max: 360, step: 1 }),
+        sub('select', 'motion', 'Movement', { options: MOTIONS }), sub('number', 'time', 'Movement time (s)', { min: 0.2, max: 60, step: 0.1 })],
       sensor: () => [
         sub('select', 'sensor', 'Sensor', { options: Object.fromEntries(Object.entries(SENSORS).filter(([, s]) => s.max).map(([k, s]) => [k, s.label])) }),
         h('label', { className: 'row' }, h('span', {}, 'Scale'), h('select', { onchange: e => { if (e.target.value) { set('stops', structuredClone(SCALES[e.target.value])); build(); } } }, h('option', { value: '' }, 'Custom'), Object.keys(SCALES).map(s => h('option', { selected: JSON.stringify(SCALES[s]) === JSON.stringify(p.stops) }, s)))),
@@ -362,7 +378,7 @@ const closed = new Set(['Animation', 'React to sensors or sound', 'Custom CSS'])
 function inspector() {
   syncs = [];
   const el = find(), o = el ?? cur().bg, target = el ?? cur();
-  const group = (title, fields, on = o) => h('details', { open: !closed.has(title), ontoggle: e => (e.target.open ? closed.delete(title) : closed.add(title)) }, h('summary', {}, title), fields.map(f => control(f, on)));
+  const group = (title, fields, on = o) => h('details', { open: !closed.has(title), ontoggle: e => (e.target.open ? closed.delete(title) : closed.add(title)) }, h('summary', {}, title), fields.filter(f => !f.under).map(f => control(f, on)));
   const gpus = ctx.data?.gpus ?? [];
   ui.inspector.replaceChildren(
     control({ kind: 'text', key: 'name', label: el ? 'Name' : 'Preset name' }, target), ...[cssNotice()].filter(Boolean),
@@ -429,9 +445,9 @@ ui.main.addEventListener('pointerdown', down => {
         e.rot = ((a + 540) % 360) - 180;
       } else if (handle) {
         const [hx, hy] = handle.split(',').map(Number), [lx, ly] = turn(dx, dy, -s.rot);
-        e.w = Math.round(Math.min(2 * SIZE, Math.max(4, s.w + hx * lx)));
-        e.h = Math.round(Math.min(2 * SIZE, Math.max(4, s.h + hy * ly)));
-        if (ev.shiftKey && hx && hy) { const r = Math.max(e.w / s.w, e.h / s.h); e.w = Math.round(s.w * r); e.h = Math.round(s.h * r); }
+        e.w = Math.round(Math.min(SIZE, Math.max(4, s.w + hx * lx)));
+        e.h = Math.round(Math.min(SIZE, Math.max(4, s.h + hy * ly)));
+        if (ev.shiftKey && hx && hy) { const r = Math.min(Math.max(e.w / s.w, e.h / s.h), SIZE / s.w, SIZE / s.h); e.w = Math.round(s.w * r); e.h = Math.round(s.h * r); }
         const [cx, cy] = turn((hx * (e.w - s.w)) / 2, (hy * (e.h - s.h)) / 2, s.rot);
         e.x = s.x + cx;
         e.y = s.y + cy;
