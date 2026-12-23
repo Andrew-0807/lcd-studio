@@ -452,14 +452,15 @@ export function preset(p) {
     seen.add(el.id);
     return el;
   });
-  return { id: okId(p.id), name: String(p.name || 'Untitled'), bg: cleanAll(BACKGROUND, p.bg), css: clean(p.css, CSS_FIELD), cssBlocked: p.cssBlocked === true, elements };
+  return { id: okId(p.id), name: String(p.name || 'Untitled'), bg: cleanAll(BACKGROUND, p.bg), css: clean(p.css, CSS_FIELD), cssBlocked: p.cssBlocked === true, agent: p.agent === true, agentCss: p.agentCss === true, elements };
 }
 export const hasCss = p => Boolean(p.css.trim() || p.elements.some(e => e.css.trim()));
 // CSS can load outside content, so CSS from someone else's file stays off until the user allows it.
 export function importedPreset(file) {
   const p = preset(file);
-  return { ...p, cssBlocked: hasCss(p) };
+  return { ...p, cssBlocked: hasCss(p), agent: false, agentCss: false };
 }
+// agent: made by an agent, which may replace it. agentCss: the user allowed that agent's CSS for it.
 export function loadState(s) {
   const presets = s.presets.map(preset);
   if (!presets.length) presets.push(...starters());

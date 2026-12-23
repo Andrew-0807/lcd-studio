@@ -27,7 +27,7 @@
 
 You need an NZXT Kraken with an LCD, and NZXT CAM.
 
-1. Run `LCD Studio_0.1.0_x64-setup.exe` ([build it](#develop) if you don't have it). It is not signed, so SmartScreen may show a warning: **More info**, then **Run anyway**.
+1. Run `LCD Studio_0.2.0_x64-setup.exe` ([build it](#develop) if you don't have it). It is not signed, so SmartScreen may show a warning: **More info**, then **Run anyway**.
 2. Right-click the new tray icon and pick **Add to NZXT CAM**. If nothing happens, add `http://127.0.0.1:27880/` in CAM yourself, as a custom Web Integration for the Kraken's LCD.
 3. Left-click the tray icon to open the editor.
 
@@ -63,13 +63,25 @@ Per preset, write rules:
 .el[data-type="clock"] text { letter-spacing: 4px; }
 ```
 
+CSS applies as you type. To use your own code editor, keep `face.css` next to `face.lcd.json` and run `node skills/lcd-face/face.mjs watch face.lcd.json`: every save shows on the LCD.
+
 CSS can only style its own element or preset. In an imported preset it stays off until you allow it, because CSS can load content from other websites. It needs Chromium 118 or newer.
+
+## Make faces with an AI agent
+
+`skills/lcd-face` is a skill for Claude and other agents. Describe the face you want, and the agent writes an animated layout, pushes it into the running app, looks at the live display and keeps improving it while you watch. It also documents every element, field, sensor and CSS hook: start with [SKILL.md](skills/lcd-face/SKILL.md), or see the full [element reference](skills/lcd-face/references/elements.md).
+
+1. Run `./skills/pack.sh` to get `dist/lcd-face-skill.zip`.
+2. Claude Code: unzip it into `~/.claude/skills/` (`%USERPROFILE%\.claude\skills\` on Windows). Claude app: upload the zip as a skill in the settings. Other agents: point them at `SKILL.md`.
+3. Ask, for example: *"Make me a Kraken face like a sci-fi reactor that pulses with the bass."*
+
+The agent needs a terminal on the PC that runs LCD Studio, Node 22 or newer, and Edge or Chrome. It can only replace faces made by an agent, and custom CSS stays off until you allow it once per face. In a chat app without a terminal, it gives you a file to import instead.
 
 ## Develop
 
 ```sh
 cargo test              # server
-node --test ui/         # elements, effects, preset import
+node --test ui/ skills/ # elements, effects, preset import, agent skill
 ./build-windows.sh      # Windows installer, cross-built from Linux
 ```
 
@@ -81,7 +93,7 @@ Browser tests overwrite the saved presets, so run them against a throwaway home 
 cargo build && (cd tests && npm install && npx playwright-core install chromium-headless-shell)
 export T=$(mktemp -d)
 HOME=$T target/debug/lcd-studio-server &
-STATE=$T/.local/share/lcd-studio/state.json node tests/editor.mjs    # then tests/effects.mjs
+STATE=$T/.local/share/lcd-studio/state.json node tests/editor.mjs    # then tests/effects.mjs, tests/agent.mjs
 ```
 
 ## Credits

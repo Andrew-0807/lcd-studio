@@ -1,0 +1,26 @@
+{
+  "name": "Reactor",
+  "bg": { "fill": { "mode": "gradient", "color": "#04070dff", "color2": "#0b1f2cff", "angle": 160 } },
+  "css": "@keyframes orbit { to { transform: rotate(1turn); } }\n@keyframes orbitBack { to { transform: rotate(-1turn); } }\n[data-id=\"sweep\"] .fx { animation: orbit 9s linear infinite; }\n[data-id=\"ticks\"] .fx { animation: orbitBack 60s linear infinite; }\n[data-id=\"sweep\"] .fx::before { content: \"\"; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(#22d3ee00 55%, #22d3eeff 98%, #ffffffff); mask: radial-gradient(closest-side, #0000 calc(100% - 7px), #000 calc(100% - 6px)); }\n[data-id=\"ticks\"] .fx::before { content: \"\"; position: absolute; inset: 0; border-radius: 50%; background: repeating-conic-gradient(#67e8f980 0 0.6deg, #0000 0.6deg 6deg); mask: radial-gradient(closest-side, #0000 calc(100% - 15px), #000 calc(100% - 14px)); }",
+  "elements": [
+    { "type": "shape", "id": "core", "name": "Core glow", "kind": "ellipse", "w": 250, "h": 250, "blur": 45, "opacity": 0.55,
+      "fill": { "mode": "sensor", "sensor": "liquidTemp", "stops": [[25, "#0891b2ff"], [38, "#a855f7ff"], [48, "#ef4444ff"]] },
+      "loop": "pulse", "loopTime": 5, "loopAmount": 14,
+      "react": [{ "prop": "scale", "sensor": "audioBass", "min": 20, "max": 90, "from": 1, "to": 1.35 }] },
+    { "type": "shape", "id": "ticks", "name": "Tick ring", "w": 610, "h": 610, "fill": { "mode": "none" }, "enter": "zoom", "enterTime": 1.2 },
+    { "type": "shape", "id": "sweep", "name": "Sweep", "w": 566, "h": 566, "fill": { "mode": "none" }, "enter": "fade", "enterDelay": 0.6 },
+    { "type": "radial", "id": "cpuring", "name": "CPU ring", "w": 520, "h": 520, "sensor": "cpuLoad", "start": -170, "sweep": 160, "thick": 26, "segments": 26, "gap": 2,
+      "fill": { "mode": "gradient", "color": "#22d3eeff", "color2": "#818cf8ff", "angle": 0 }, "track": "#ffffff14", "enter": "left", "enterDelay": 0.2 },
+    { "type": "radial", "id": "gpuring", "name": "GPU ring", "w": 520, "h": 520, "sensor": "gpuLoad", "start": 10, "sweep": 160, "thick": 26, "segments": 26, "gap": 2,
+      "fill": { "mode": "gradient", "color": "#f0abfcff", "color2": "#818cf8ff", "angle": 180 }, "track": "#ffffff14", "enter": "right", "enterDelay": 0.2 },
+    { "type": "text", "id": "label", "name": "Label", "text": "Liquid", "upper": true, "spacing": 8, "font": "Rajdhani", "weight": "600", "y": 218, "w": 240, "h": 38,
+      "fill": { "mode": "solid", "color": "#8fb6c4ff" }, "enter": "down", "enterDelay": 0.5 },
+    { "type": "sensor", "id": "liquid", "name": "Liquid temperature", "sensor": "liquidTemp", "decimals": 1, "font": "Rajdhani", "y": 300, "w": 340, "h": 140,
+      "shadow": 12, "shadowColor": "#22d3eeff", "enter": "zoom", "enterDelay": 0.6 },
+    { "type": "sensor", "id": "cputemp", "name": "CPU temperature", "sensor": "cpuTemp", "prefix": "CPU ", "font": "Rajdhani", "x": 232, "y": 402, "w": 160, "h": 48,
+      "fill": { "mode": "solid", "color": "#67e8f9ff" }, "enter": "up", "enterDelay": 0.75 },
+    { "type": "sensor", "id": "gputemp", "name": "GPU temperature", "sensor": "gpuTemp", "prefix": "GPU ", "font": "Rajdhani", "x": 408, "y": 402, "w": 160, "h": 48,
+      "fill": { "mode": "solid", "color": "#f0abfcff" }, "enter": "up", "enterDelay": 0.9 },
+    { "type": "visWave", "id": "wave", "name": "Audio wave", "y": 462, "w": 260, "h": 46, "lineW": 4, "fill": { "mode": "gradient", "color": "#22d3eeff", "color2": "#f0abfcff", "angle": 90 }, "enter": "fade", "enterDelay": 1.1 }
+  ]
+}

@@ -61,7 +61,7 @@ document.body.append(
     h('button', { type: 'button', 'data-icon': 'upload', onclick: () => ui.file.click() }, 'Import'), h('button', { type: 'button', 'data-icon': 'download', onclick: exportPreset }, 'Export'),
     h('button', { type: 'button', 'data-icon': 'monitor', onclick: () => help.showModal() }, 'Show on Kraken'), ui.file),
   h('aside', { className: 'panel left', 'aria-label': 'Presets and layers' },
-    h('div', { className: 'head' }, h('h2', {}, 'Presets'), icon('plus', 'New preset', () => addPreset({ name: 'New preset', elements: [] })), icon('copy', 'Duplicate preset', () => addPreset({ ...cur(), id: undefined, name: `${cur().name} copy` })),
+    h('div', { className: 'head' }, h('h2', {}, 'Presets'), icon('plus', 'New preset', () => addPreset({ name: 'New preset', elements: [] })), icon('copy', 'Duplicate preset', () => addPreset({ ...cur(), id: undefined, agent: false, agentCss: false, name: `${cur().name} copy` })),
       icon('trash', 'Delete preset', removePreset)), ui.presets,
     h('div', { className: 'head' }, h('h2', {}, 'Layers')), ui.layers),
   ui.main, ui.inspector, ui.toast, help,
@@ -313,15 +313,18 @@ function cssNotice() {
   const p = cur();
   if (!p.cssBlocked || !hasCss(p)) return null;
   const code = [p.css.trim() && `/* preset */\n${p.css}`, ...p.elements.filter(e => e.css.trim()).map(e => `/* ${e.name} */\n${e.css}`)].filter(Boolean).join('\n\n');
-  return h('div', { className: 'notice' }, h('p', {}, 'This preset came with custom CSS. It is off because CSS can load content from other websites. Allow it only if you trust where the file came from.'),
-    h('details', {}, h('summary', {}, 'Show the CSS'), h('pre', {}, code)), h('button', { type: 'button', onclick: () => { edit(() => (p.cssBlocked = false)); show(); } }, 'Allow this CSS'));
+  return h('div', { className: 'notice' }, h('p', {}, p.agent ? 'Your agent added custom CSS. It is off because CSS can load content from other websites. Allowing it also covers later changes the agent makes to this preset.'
+    : 'This preset came with custom CSS. It is off because CSS can load content from other websites. Allow it only if you trust where the file came from.'),
+    h('details', {}, h('summary', {}, 'Show the CSS'), h('pre', {}, code)), h('button', { type: 'button', onclick: () => { edit(() => { p.cssBlocked = false; p.agentCss = p.agent; }); show(); } }, 'Allow this CSS'));
 }
 function cssControl(o, set) {
   const forPreset = o === cur(), problem = h('p', { className: 'problem', role: 'status' });
   const check = () => (problem.textContent = (area.value.trim() && cssProblem(area.value, forPreset)) || '');
-  const area = h('textarea', { value: o.css, spellcheck: false, 'aria-label': 'Custom CSS', placeholder: forPreset ? '.el text { letter-spacing: 4px; }' : 'mix-blend-mode: screen;\n& text { font-style: italic; }', onchange: () => { set(area.value); check(); } });
+  const area = h('textarea', { value: o.css, spellcheck: false, 'aria-label': 'Custom CSS', placeholder: forPreset ? '.el text { letter-spacing: 4px; }' : 'mix-blend-mode: screen;\n& text { font-style: italic; }', 
+    oninput: () => { check(); if (!problem.textContent) set(area.value); }, // half-typed CSS leaves the last working version on screen
+    onchange: () => { if (area.value !== o.css) set(area.value); } });
   check();
-  return h('div', {}, area, problem, h('p', { className: 'hint' }, 'Applied when you leave the box. Add !important to override a setting above.'));
+  return h('div', {}, area, problem, h('p', { className: 'hint' }, 'Applied as you type. Add !important to override a setting above.'));
 }
 function mediaControl(f, o, set) {
   const text = h('input', { type: 'text', value: o[f.key], placeholder: 'https://…', 'aria-label': f.label, onchange: () => set(text.value.trim()) });

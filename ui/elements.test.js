@@ -97,4 +97,6 @@ test('imported CSS is blocked whatever the file claims, own CSS is not', () => {
   assert.equal(importedPreset({ elements: [] }).cssBlocked, false);
   assert.equal(preset(importedPreset(file)).cssBlocked, true); // survives saving, reloading, duplicating
   assert.equal(preset(file).cssBlocked, false);
+  const claims = importedPreset({ agent: true, agentCss: true, elements: [] });
+  assert.deepEqual([claims.agent, claims.agentCss], [false, false]);
 });

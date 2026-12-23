@@ -38,5 +38,9 @@ try{
    await ev(ed,`for(const d of document.querySelectorAll('.right details'))d.open=true; const s=[...document.querySelectorAll('.right label')].find(l=>l.textContent.startsWith('Change')).querySelector('select'); s.value='rot'; s.dispatchEvent(new Event('change')); const t=document.querySelector('textarea'); t.value='font-style: oblique'; t.dispatchEvent(new Event('change'))`); await sleep(400);
    const e=active(saved()).elements[0]; assert.deepEqual([e.react[0].prop,e.react[0].to,e.css],['rot',90,'font-style: oblique']);
    await ev(ed,`const t=document.querySelector('textarea'); t.focus()`); await ed.keyboard.press('Delete'); await sleep(300); assert.equal(active(saved()).elements.length,1,'Delete inside the CSS box must not delete the element'); await ev(ed,`document.querySelector('.right').scrollTop=520`); await shot(ed,'fx-inspector'); });
+ await step('CSS reloads while typing, broken CSS keeps the last version',async()=>{ await ev(ed,`for(const d of document.querySelectorAll('.right details'))d.open=true; const t=document.querySelector('textarea'); t.value=''; t.focus()`);
+   const shown=()=>ev(ed,`return getComputedStyle(document.querySelector('.stage .el')).fontStyle`);
+   await ed.keyboard.type('font-style: italic;'); await sleep(300); assert.equal(await shown(),'italic'); assert.equal(await ev(ed,`return document.activeElement.tagName`),'TEXTAREA');
+   await ed.keyboard.type(' }} x'); await sleep(300); assert.equal(await shown(),'italic'); assert.match(await ev(ed,`return document.querySelector('.problem').textContent`),/not used/); });
  console.log('console errors:',logs);
 } finally { await close(); }

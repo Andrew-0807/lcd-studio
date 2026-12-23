@@ -8,7 +8,7 @@ use axum::{
     routing::{get, post, put},
 };
 use lcd_studio::PORT;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{
     convert::Infallible,
     fs,
@@ -82,7 +82,8 @@ pub fn router(hub: Arc<Hub>) -> Router {
         .route("/{file}", get(asset))
         .route("/api/events", get(events))
         .route("/api/audio", get(audio))
-        .route("/api/state", put(save_state))
+        .route("/api/state", put(save_state).get(read_state))
+        .route("/api/face", post(push_face))
         .route("/api/monitoring", post(relay_monitoring))
         .route("/api/media", post(upload).layer(DefaultBodyLimit::max(300 << 20)))
         .route("/album-art", get(album_art))
@@ -151,11 +152,22 @@ async fn audio(State(hub): State<Arc<Hub>>) -> Events {
     Sse::new(Box::pin(channel("audioVisualizer", &hub.audio)) as _).keep_alive(KeepAlive::default())
 }
 
-async fn save_state(State(hub): State<Arc<Hub>>, body: String) -> Result<StatusCode, (StatusCode, String)> {
+type Failure = (StatusCode, String);
+
+async fn read_state(State(hub): State<Arc<Hub>>) -> Response {
+    ([(header::CONTENT_TYPE, "application/json")], hub.state.borrow().clone()).into_response()
+}
+
+async fn save_state(State(hub): State<Arc<Hub>>, body: String) -> Result<StatusCode, Failure> {
     if !valid_state(body.as_bytes()) {
         return Err((StatusCode::BAD_REQUEST, "not a state document".into()));
     }
     let _one_at_a_time = hub.save.lock().await;
+    store(&hub, body).await
+}
+
+/// Call with `hub.save` locked.
+async fn store(hub: &Hub, body: String) -> Result<StatusCode, Failure> {
     let write = async {
         let tmp = hub.dir.join("state.json.tmp");
         tokio::fs::write(&tmp, &body).await?;
@@ -164,6 +176,44 @@ async fn save_state(State(hub): State<Arc<Hub>>, body: String) -> Result<StatusC
     write.await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     hub.state.send_replace(body);
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// An agent adds or updates a face of its own and shows it. Answers {"cssBlocked": bool}.
+async fn push_face(State(hub): State<Arc<Hub>>, body: String) -> Result<String, Failure> {
+    let face = serde_json::from_str(&body).map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    let _one_at_a_time = hub.save.lock().await;
+    let mut state: Value = serde_json::from_str(&hub.state.borrow()).unwrap_or_default();
+    let blocked = merge_face(&mut state, face).map_err(|(code, why)| (code, why.to_owned()))?;
+    store(&hub, state.to_string()).await?;
+    Ok(json!({ "cssBlocked": blocked }).to_string())
+}
+
+fn merge_face(state: &mut Value, mut face: Value) -> Result<bool, (StatusCode, &'static str)> {
+    let id = face["id"].as_str().unwrap_or_default().to_owned();
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric()) || !face["elements"].is_array() {
+        return Err((StatusCode::BAD_REQUEST, "A face needs an \"elements\" list and an \"id\" of letters and digits."));
+    }
+    let Some(presets) = state["presets"].as_array_mut() else {
+        return Err((StatusCode::CONFLICT, "Open the LCD Studio editor once first."));
+    };
+    let old = presets.iter().position(|p| p["id"] == id.as_str());
+    if old.is_some_and(|i| presets[i]["agent"] != true) {
+        return Err((StatusCode::CONFLICT, "That id belongs to a face the user made. Use another id."));
+    }
+    // CSS can load outside content: it stays off until the user allows this face's CSS in the editor.
+    let allowed = old.is_some_and(|i| presets[i]["agentCss"] == true);
+    let css = |v: &Value| v["css"].as_str().is_some_and(|c| !c.trim().is_empty());
+    let blocked = !allowed && (css(&face) || face["elements"].as_array().is_some_and(|e| e.iter().any(css)));
+    face["agent"] = true.into();
+    face["agentCss"] = allowed.into();
+    face["cssBlocked"] = blocked.into();
+    match old {
+        Some(i) => presets[i] = face,
+        None => presets.push(face),
+    }
+    state["active"] = id.into();
+    state["from"] = "agent".into();
+    Ok(blocked)
 }
 
 /// The LCD page inside CAM passes on the MonitoringData CAM gives it, so the editor sees real values.
@@ -219,4 +269,19 @@ fn only_our_own_pages_may_write() {
     assert!(!check(Method::PUT, &us, Some("https://evil.example")));
     assert!(!check(Method::POST, &us, Some("null")));
     assert!(!check(Method::GET, "evil.example:27880", None)); // DNS rebinding
+}
+
+#[test]
+fn agents_only_touch_their_own_faces_and_css_waits_for_the_user() {
+    let mut state = json!({ "active": "mine", "presets": [{ "id": "mine", "elements": [] }] });
+    let face = |id: &str, css: &str| json!({ "id": id, "agent": false, "agentCss": true, "cssBlocked": false, "elements": [{ "type": "text", "css": css }] });
+    assert_eq!(merge_face(&mut state, face("mine", "")).unwrap_err().0, StatusCode::CONFLICT);
+    assert_eq!(merge_face(&mut state, face("a b", "")).unwrap_err().0, StatusCode::BAD_REQUEST);
+    assert_eq!(merge_face(&mut Value::Null, face("a", "")).unwrap_err().0, StatusCode::CONFLICT);
+    assert_eq!(merge_face(&mut state, face("a", "")), Ok(false));
+    assert_eq!(merge_face(&mut state, face("a", "color: red")), Ok(true)); // whatever the file claims
+    assert_eq!((state["presets"].as_array().unwrap().len(), &state["active"]), (2, &json!("a")));
+    state["presets"][1]["agentCss"] = true.into(); // the user clicks Allow
+    assert_eq!(merge_face(&mut state, face("a", "color: blue")), Ok(false));
+    assert_eq!(merge_face(&mut state, face("b", "color: blue")), Ok(true)); // only for that face
 }
