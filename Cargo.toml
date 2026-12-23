@@ -2,6 +2,7 @@
 name = "lcd-studio"
 version = "0.2.0"
 edition = "2024"
+license = "MIT"
 default-run = "lcd-studio"
 
 # Two binaries: lcd-studio (Tauri window, runs only while open) and

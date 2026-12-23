@@ -98,4 +98,4 @@ STATE=$T/.local/share/lcd-studio/state.json node tests/editor.mjs    # then test
 
 ## Credits
 
-Inspired by [NZXT-ESC](https://github.com/mrgogo7/nzxt-esc) by mRGogo; written from scratch, with none of its code or assets. Icons by [Lucide](https://lucide.dev) (ISC). Not affiliated with NZXT or NZXT-ESC.
+[MIT](LICENSE) licensed. Inspired by [NZXT-ESC](https://github.com/mrgogo7/nzxt-esc) by mRGogo; written from scratch, with none of its code or assets. Icons by [Lucide](https://lucide.dev) (ISC). Not affiliated with NZXT or NZXT-ESC.
