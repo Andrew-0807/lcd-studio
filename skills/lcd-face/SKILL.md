@@ -14,7 +14,7 @@ user's real screen. The user describes the look; elements, positions, timing and
 
 ## Steps
 
-You need a terminal on the PC that runs LCD Studio (0.2.1 or newer), Node 22 or newer, and Edge or Chrome.
+You need a terminal on the PC that runs LCD Studio (0.2.2 or newer), Node 22 or newer, and Edge or Chrome.
 Run `face.mjs` from this skill's folder.
 
 1. **Settle the idea.** Take style, readings and mood from the request and fill the gaps yourself. Ask only
@@ -86,8 +86,21 @@ Leave out every field that keeps its default.
 | Solid | `{ "mode": "solid", "color": "#2dd4bfff" }` |
 | Gradient | `{ "mode": "gradient", "color": "#f5b942ff", "color2": "#ef4444ff", "angle": 90 }` |
 | Moving gradient | a gradient plus `"motion": "rotate"`, `"flow"` or `"blend"`, and `"time": 6` (seconds per round) |
+| RGB | `{ "mode": "rgb", "effect": "wave", "time": 6, "colors": ["#ff0000ff", "#00e640ff", "#2b50ffff"] }` |
 | Follows a sensor | `{ "mode": "sensor", "sensor": "cpuTemp", "stops": [[40, "#38bdf8ff"], [85, "#ef4444ff"]], "stepped": false }` |
 | None | `{ "mode": "none" }` |
+
+RGB works on fills, borders, text and the background. `effect` is `wave`, `stripes`, `sweep`, `rotate`, `cycle`,
+`jump`, `breathe`, `heartbeat`, `flicker`, `still` or `solid` (first color only); `chase`, for `borderFill`, runs the colors along the border; `time` is the seconds for all colors together. Leave out
+`colors` for the full rainbow, or list 1 to 16. `angle` sets the direction.
+`"cover": true` takes the colors from the current album cover and uses `colors` while there is none. `"beat"` is `flash`,
+`speed` or `both` to follow the sound, listening to `"band"`: `bass`, `mid`, `treble` or `volume`.
+
+### Liquid glass letters
+
+`"liquid": true` on any type with text fields makes the letters clear glass that bends what is behind them. `fill`
+becomes a light tint. Use big, heavy letters over a colorful or moving background; over a plain one there is little to see.
+Long song titles shrink instead of scrolling.
 
 ### Sensors
 

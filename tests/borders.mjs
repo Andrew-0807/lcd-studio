@@ -27,6 +27,41 @@ try {
     await shot(lcd, 'borders');
     for (const e of els) assert.equal(await moves(lcd, `[data-id=${e.id}]`), e.id !== 'still', e.id);
   });
+  await step('every RGB effect moves on fills, borders, text and the background', async () => {
+    const effects = ['wave', 'stripes', 'sweep', 'rotate', 'cycle', 'jump', 'breathe', 'heartbeat', 'flicker', 'still'], rgb = effect => ({ mode: 'rgb', effect, time: 1.5 });
+    await put(lcd, effects.flatMap((f, i) => [box(`f${f}`, 60 + 125 * (i % 5), 90 + 125 * (i / 5 | 0), { w: 100, h: 100, fill: rgb(f) }), box(`b${f}`, 60 + 125 * (i % 5), 360 + 125 * (i / 5 | 0), { w: 100, h: 100, borderW: 10, borderFill: rgb(f) })]));
+    await sleep(400);
+    await shot(lcd, 'rgb');
+    for (const f of effects) for (const part of 'fb') assert.equal(await moves(lcd, `[data-id=${part}${f}]`), f !== 'still', part + f);
+    await put(lcd, [{ id: 'letters', type: 'text', w: 400, h: 100, fill: rgb('wave') }]); await sleep(200); assert.ok(await moves(lcd, '[data-id=letters]'));
+    for (const f of effects) { await put(lcd, [], { fill: rgb(f) }); await sleep(200); assert.equal(await moves(lcd, '.bg'), f !== 'still', `background ${f}`); }
+  });
+  await step('liquid glass letters show, and bend, what is behind them', async () => {
+    const show = (liquid, behind) => put(lcd, [box('behind', 320, 320, { w: 500, h: 200, fill: { mode: 'solid', color: behind } }), { id: 'g', type: 'text', text: 'III', w: 300, h: 160, liquid }]);
+    const pixels = async () => { await sleep(250); return (await lcd.screenshot()).toString('base64'); };
+    await show(false, '#ff0000ff');
+    assert.equal(await ev(lcd, `return getComputedStyle(document.querySelector('[data-id=g] .lens')).display`), 'none');
+    const plain = await pixels();
+    await show(true, '#ff0000ff');
+    assert.notEqual(await pixels(), plain);
+    assert.match(await ev(lcd, `const s=getComputedStyle(document.querySelector('[data-id=g] .lens'));return s.clipPath+s.backdropFilter`), /letters-g.*lens-g.*blur/);
+    // A letter's own pixels take the color behind it: average the red and blue of a small spot inside the middle I.
+    const spot = async () => { await sleep(250); const png = (await lcd.screenshot({ clip: { x: 314, y: 314, width: 12, height: 12 } })).toString('base64');
+      return ev(lcd, `const i=new Image();i.src='data:image/png;base64,${png}';await i.decode();const c=new OffscreenCanvas(1,1).getContext('2d');c.drawImage(i,0,0,1,1);return [...c.getImageData(0,0,1,1).data]`); };
+    const [r1, , b1] = await spot(); assert.ok(r1 > b1 + 60, `red behind: ${r1} ${b1}`);
+    await show(true, '#0000ffff');
+    const [r2, , b2] = await spot(); assert.ok(b2 > r2 + 60, `blue behind: ${r2} ${b2}`);
+  });
+  await step('the editor preview cuts the glass to the letters too', async () => {
+    const ed = await tab(B + '/'); await sleep(900);
+    const corner = async liquid => {
+      await put(ed, [{ id: 'g', type: 'text', text: 'I', w: 300, h: 160, liquid }], { fill: { mode: 'solid', color: '#804020ff' } }); await sleep(400);
+      const r = await ev(ed, `const r=document.querySelector('.clip [data-id=g]').getBoundingClientRect();return [r.x,r.y,r.height]`);
+      return (await ed.screenshot({ clip: { x: r[0] + 10, y: r[1] + r[2] / 2, width: 20, height: 20 } })).toString('base64');
+    };
+    assert.equal(await corner(true), await corner(false));
+    await ed.close();
+  });
   await step('redrawing the element does not restart the movement', async () => {
     await put(lcd, [{ id: 'c', type: 'clock', format: 'HH:mm:ss', w: 400, fill: grad('flow', 30), borderW: 6, borderLine: 'comet', borderTime: 30 }]);
     await sleep(3300); // the clock has redrawn itself three times

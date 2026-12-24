@@ -12,23 +12,27 @@
 
 ## Features
 
-- **Free-form editor:** drag, resize, rotate, snap, layer, lock and hide, with undo. The LCD follows live.
+- **Free-form editor:** drag, resize, rotate, snap, align, group, layer, lock and hide, with undo. The LCD follows live.
 - **21 element types:** text, shapes, icons, images, GIFs, sensors, weather, five kinds of gauge and chart, clocks, dates, countdowns, cover art, now playing and audio visualizers.
 - **Live data:** CPU, GPU, RAM and liquid temperature from NZXT CAM. Colors can follow any sensor.
 - **Effects:** blur, frosted glass, brightness, saturation, hue, glow, entrance and looping animations.
 - **Animated borders and fills:** rotating, flowing or blending gradients, moving dashes and dots, running lights, breathing and glow.
+- **RGB:** wave, stripes, sweep, rotate, cycle, jump, breathe, heartbeat and flicker on any fill, border, text or background, plus a chase that runs along borders, with the full rainbow or your own colors.
+- **Music colors:** RGB can take its colors from the album cover, and get brighter or faster with the sound of any output or input device.
+- **Automatic switching:** show another preset while music plays, when a reading gets high, or at a time of day.
+- **Liquid glass letters:** see-through text that bends what is behind it.
 - **Reactions:** size, position, rotation, opacity and glow driven by a sensor or by sound.
 - **Backgrounds:** colors, gradients, local files, direct links and YouTube.
-- **Presets:** import and export as one file, uploaded media included.
+- **Presets:** ten ready-made ones; import and export as one file, uploaded media included.
 - **Custom CSS** per element and per preset.
 
-![The Add element menu over a frosted glass layout](docs/elements.png)
+![The Add element menu](docs/elements.png)
 
 ## Install (Windows 10/11)
 
 You need an NZXT Kraken with an LCD, and NZXT CAM.
 
-1. Run `LCD Studio_0.2.1_x64-setup.exe` ([build it](#develop) if you don't have it). It is not signed, so SmartScreen may show a warning: **More info**, then **Run anyway**.
+1. Run `LCD Studio_0.2.2_x64-setup.exe` ([build it](#develop) if you don't have it). It is not signed, so SmartScreen may show a warning: **More info**, then **Run anyway**.
 2. Right-click the new tray icon and pick **Add to NZXT CAM**. If nothing happens, add `http://127.0.0.1:27880/` in CAM yourself, as a custom Web Integration for the Kraken's LCD.
 3. Left-click the tray icon to open the editor.
 
@@ -47,7 +51,7 @@ The tray app starts with Windows. Presets and media live in `%APPDATA%\LCD Studi
 
 The LCD page uses NZXT's [Web Integration API](https://github.com/NZXTCorp/web-integrations-types) (`window.nzxt.v1`) and passes CAM's readings on to the editor. Without CAM, the server sends the same data shape with its own CPU, RAM and NVIDIA GPU readings.
 
-Song, cover art and audio come from Windows. If [NowPlaying.WebSocket](https://github.com/mrgogo7/NowPlaying.WebSocket) is running, its data is used instead, with nothing to set up: the pages connect to `ws://localhost:27871` and go back to the built-in readings when you close it.
+Song, cover art and audio come from Windows. If [NowPlaying.WebSocket](https://github.com/mrgogo7/NowPlaying.WebSocket) is running, its data is used instead, with nothing to set up: the pages connect to `ws://localhost:27871` and go back to the built-in readings when you close it. Cover art and Now playing elements say in the inspector which source is in use.
 
 The server only listens on your PC and refuses requests from other websites. Weather comes from Open-Meteo and fonts from Google Fonts, contacted only when a layout uses them or you search for a city.
 
@@ -96,7 +100,7 @@ Browser tests overwrite the saved presets, so run them against a throwaway home 
 cargo build && (cd tests && npm install && npx playwright-core install chromium-headless-shell)
 export T=$(mktemp -d)
 HOME=$T target/debug/lcd-studio-server &
-STATE=$T/.local/share/lcd-studio/state.json node tests/editor.mjs    # then tests/effects.mjs, tests/agent.mjs, tests/player.mjs, tests/borders.mjs
+STATE=$T/.local/share/lcd-studio/state.json node tests/editor.mjs    # then tests/effects.mjs, tests/agent.mjs, tests/player.mjs, tests/borders.mjs, tests/music.mjs
 ```
 
 ## Credits

@@ -48,5 +48,13 @@ try{
    assert.equal(await ev(ed,`return ${css('.glass','background-color')}`),'rgba(255, 255, 255, 0.15)'); await shot(ed,'fx-switch'); assert.equal((await flip()).glass,0); assert.deepEqual(await labels(),[]);
    await pick('Shape'); const e=await flip(); assert.deepEqual([e.glass,e.fill.color],[14,'#1f2a3055']); assert.deepEqual(await labels(),['Glass blur']);
    await click(ed,'header button','Undo (Ctrl+Z)'); await sleep(400); const u=active(saved()).elements.at(-1); assert.deepEqual([u.glass,u.fill.color],[0,'#1f2a30ff']); });
+ await step('RGB: choosing it gives the border a width, colors can be removed, added and replaced',async()=>{ await click(ed,'.left button','New preset'); await click(ed,'#add-menu section button','Shape'); await sleep(200);
+   const pick=(label,value)=>ev(ed,`const f=[...document.querySelectorAll('.right fieldset')].find(f=>f.querySelector('legend').textContent==='Border color'); const s=${label==='mode'?`f.querySelector('select')`:`[...f.querySelectorAll('label')].find(l=>l.textContent.startsWith('${label}')).querySelector('select')`}; s.value='${value}'; s.dispatchEvent(new Event('change',{bubbles:true}))`);
+   const got=async()=>{ await sleep(300); return active(saved()).elements[0]; };
+   await pick('mode','rgb'); let e=await got(); assert.deepEqual([e.borderW,e.borderFill.mode,e.borderFill.colors.length],[6,'rgb',8]); await shot(ed,'fx-rgb');
+   await click(ed,'.palette button','Remove color 1'); e=await got(); assert.deepEqual([e.borderFill.colors.length,e.borderFill.colors[0]],[7,'#ff8000ff']);
+   await click(ed,'.palette button','Add a color'); e=await got(); assert.equal(e.borderFill.colors.length,8);
+   await pick('Palette','Police'); e=await got(); assert.deepEqual(e.borderFill.colors,['#ff0022ff','#0044ffff']);
+   await pick('Effect','breathe'); assert.equal((await got()).borderFill.effect,'breathe'); assert.match(await ev(ed,`return document.querySelector('.rgb-bar').style.animation`),/fill-t/); });
  console.log('console errors:',logs);
 } finally { await close(); }

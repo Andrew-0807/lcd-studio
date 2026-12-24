@@ -5,8 +5,10 @@ import http from 'node:http';
 import { B, close, ev, logs, sleep, step, tab } from './harness.mjs';
 
 const sockets = new Set(), covers = [];
+let coverReady = true;
 const app = http.createServer((req, res) => {
   covers.push(req.url);
+  if (!coverReady) return res.writeHead(404).end();
   res.setHeader('content-type', 'image/gif');
   res.end(Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64'));
 });
@@ -56,6 +58,17 @@ try {
     song('Second');
     await sleep(2500);
     assert.ok(new Set(covers.slice(seen)).size >= 2);
+    coverReady = false;
+    song('Third');
+    await each(p => until(p, `!!document.querySelector('[data-id=c] .no-art')`, true)); // no broken image
+    await sleep(2500);
+    coverReady = true;
+    await each(p => until(p, `${cover}.naturalWidth`, 1));
+  });
+  await step('the editor says where the song comes from', async () => {
+    await pages[0].bringToFront();
+    await ev(pages[0], `[...document.querySelectorAll('.left li button')].find(b => b.textContent === 'Cover art').click()`);
+    await until(pages[0], `document.querySelector('#song-source').textContent`, 'Connected to NowPlaying.WebSocket. “Third” by Someone');
   });
   await step('silence from the app drops the bars; closing it clears the song', async () => {
     await each(p => until(p, bar, '2'));

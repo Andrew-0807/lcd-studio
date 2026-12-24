@@ -1,6 +1,6 @@
 [package]
 name = "lcd-studio"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 license = "MIT"
 default-run = "lcd-studio"
@@ -14,7 +14,7 @@ serde_json = "1"
 sysinfo = { version = "0.40", default-features = false, features = ["system", "component"] }
 tauri = { version = "2", features = [] }
 tauri-plugin-single-instance = "2"
-tokio = { version = "1", features = ["fs", "net", "rt", "sync"] }
+tokio = { version = "1", features = ["fs", "io-util", "net", "rt", "sync", "time"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 tower-http = { version = "0.6", features = ["fs"] }
 

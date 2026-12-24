@@ -1,7 +1,7 @@
 // node --test ui/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TYPES, element, preset, starters, str, scaleColor, formatDate, formatSpan, nextOccurrence, youtubeId, safeSrc, needsAudio, sensorValue, loadState, reactive, look, filters, importedPreset } from './elements.js';
+import { PALETTES, currentRule, gallery, pictureColors, rule, RGB_EFFECTS, TYPES, backgroundCss, element, preset, starters, str, scaleColor, formatDate, formatSpan, nextOccurrence, youtubeId, safeSrc, needsAudio, sensorValue, loadState, reactive, look, filters, importedPreset } from './elements.js';
 
 const data = { cpus: [{ name: 'C', load: 0.5, temperature: 61, frequency: 4700, power: 90 }], gpus: [{ load: 0.1, temperature: 40, power: 30 }, { load: 0.9, temperature: 70, power: 200 }], ram: { totalSize: 32768, inUse: 8192 }, kraken: {} };
 const now = +new Date(2026, 11, 23, 15, 4, 5);
@@ -78,6 +78,28 @@ test('borders and moving gradients', () => {
   assert.deepEqual([old.borderW, old.borderFill.color], [5, '#ff0000ff']);
 });
 
+test('RGB paint', () => {
+  const rgb = p => element('shape', { fill: { mode: 'rgb', ...p } });
+  assert.equal(rgb().fill.colors.length, 8);
+  assert.deepEqual(rgb({ colors: ['#ff0000ff', 'url(evil)', 5], effect: 'constructor' }).fill.colors, ['#ff0000ff']);
+  assert.equal(rgb({ effect: 'constructor' }).fill.effect, 'wave');
+  assert.deepEqual(rgb({ colors: [] }).fill.colors, PALETTES.Rainbow);
+  assert.notEqual(rgb().fill.colors, PALETTES.Rainbow); // editing one element must not change the palette
+  for (const effect of Object.keys(RGB_EFFECTS)) for (const colors of [['#ff000080'], ['#ff0000ff', '#0000ffff']]) {
+    const e = rgb({ effect, colors, time: 3 });
+    assert.doesNotMatch(str(TYPES.shape.render(e, ctx)) + backgroundCss(e.fill, ctx), /NaN|undefined/, effect);
+    assert.equal(look(e, ctx).fx.includes('fill-t 3s'), !RGB_EFFECTS[effect].fixed);
+  }
+});
+test('liquid glass letters', () => {
+  for (const type of ['text', 'clock', 'sensor', 'track']) {
+    const e = element(type, { liquid: true, text: '<i>', strokeW: 3 }), out = str(TYPES[type].render(e, { ...ctx, media: { title: 'A very long song title that would scroll otherwise' } }));
+    assert.equal(out.split(`id="letters-${e.id}"`).length, 2);
+    assert.doesNotMatch(out, /NaN|undefined|<i>/);
+    assert.match(look(e, ctx).lens, /backdrop-filter:url/);
+  }
+  assert.equal(look(element('text'), ctx).lens, 'display:none;');
+});
 test('reactions map a reading onto a range, and combine', () => {
   const rule = (prop, sensor, from, to, min = 0, max = 100) => ({ prop, sensor, from, to, min, max });
   assert.equal(reactive([rule('scale', 'cpuLoad', 1, 2)], ctx).scale, 1.5);
@@ -115,4 +137,25 @@ test('imported CSS is blocked whatever the file claims, own CSS is not', () => {
   assert.equal(preset(file).cssBlocked, false);
   const claims = importedPreset({ agent: true, agentCss: true, elements: [] });
   assert.deepEqual([claims.agent, claims.agentCss], [false, false]);
+});
+test('switching rules: first match, held near the limit, over midnight', () => {
+  const at = (h, m = 0) => +new Date(2026, 11, 23, h, m), hot = rule({ when: 'sensor', sensor: 'cpuTemp', at: 60 }, 'a'), music = rule({ when: 'music' }, 'b'), night = rule({ when: 'time', from: '22:00', to: '07:00' }, 'c');
+  const c = (more = {}) => ({ now: at(12), data: { cpus: [{ temperature: 50 }] }, ...more });
+  assert.equal(currentRule([hot, music, night], c()), undefined);
+  assert.equal(currentRule([hot, music], c({ data, playedAt: at(12) })), hot);
+  const near = c({ data: { cpus: [{ temperature: 58 }] } });
+  assert.deepEqual([currentRule([hot], near), currentRule([hot], near, { ...hot })], [undefined, hot]);
+  assert.deepEqual([23, 3, 7].map(h => Boolean(currentRule([night], c({ now: at(h) })))), [true, true, false]);
+  assert.equal(currentRule([music], c({ playedAt: at(12) - 6000 })), undefined);
+  const s = loadState({ presets: starters(), auto: [{ when: 'music', preset: 'gone' }, null], audio: undefined });
+  assert.deepEqual([s.auto, s.audio], [[], 'auto']);
+});
+test('picture colors: vivid ones first, distinct, never too dark', () => {
+  const px = (n, c) => Array(n).fill([...c, 255]).flat();
+  assert.deepEqual(pictureColors([...px(50, [10, 10, 10]), ...px(30, [255, 0, 0]), ...px(20, [0, 0, 100])]).slice(0, 2), ['#ff0000ff', '#0000beff']);
+  assert.equal(pictureColors(px(9, [0, 0, 0])).length, 1);
+});
+test('ready-made presets survive saving unchanged', () => {
+  for (const p of gallery()) { assert.deepEqual(preset(JSON.parse(JSON.stringify(p))), p); assert.ok(p.elements.length); }
+  assert.equal(needsAudio(gallery().find(p => p.name === 'RGB ring')), false);
 });

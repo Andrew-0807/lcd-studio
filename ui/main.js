@@ -2,13 +2,16 @@ import { onLcd } from './nzxt.js';
 import { SIZE } from './elements.js';
 
 if (onLcd) {
-  const { Stage, ctx, connect } = await import('./stage.js');
+  const { Stage, ctx, connect, lcdPreset, updateAudio } = await import('./stage.js');
   document.body.className = 'lcd';
   const stage = new Stage(document.body);
+  let shown;
   const draw = () => {
     stage.root.style.transform = `scale(${Math.min(innerWidth, innerHeight) / SIZE})`;
-    const active = ctx.state?.presets.find(p => p.id === ctx.state.active);
-    if (active) stage.draw(active);
+    if (!ctx.state) return;
+    const now = lcdPreset();
+    if (now !== shown) { shown = now; updateAudio(); }
+    stage.draw(now);
   };
   addEventListener('resize', draw);
   connect(draw);

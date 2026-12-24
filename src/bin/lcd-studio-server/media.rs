@@ -3,7 +3,7 @@
 
 use crate::{server::Hub, spectrum::{WINDOW, analyse}};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{
     hash::{DefaultHasher, Hash, Hasher},
     sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}},
@@ -19,9 +19,22 @@ use windows::{
     core::Result,
 };
 
+/// The cover being served; `id` is 0 while the track has none.
+struct Cover {
+    track: u64,
+    since: Instant,
+    id: u64,
+}
+
+fn hash(value: impl Hash) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
 pub fn now_playing(hub: &Hub) {
     let mut manager = None;
-    let mut art_for = 0;
+    let mut art = Cover { track: 0, since: Instant::now(), id: 0 };
     loop {
         sleep(Duration::from_secs(1));
         if !hub.watched() {
@@ -33,22 +46,23 @@ pub fn now_playing(hub: &Hub) {
         let message = manager
             .as_ref()
             .and_then(|m| m.GetCurrentSession().ok())
-            .and_then(|s| read(hub, &s, &mut art_for).ok())
+            .and_then(|s| read(hub, &s, &mut art).ok())
             .unwrap_or_else(|| "null".into());
         hub.now_playing.send_if_modified(|old| *old != message && { *old = message; true });
     }
 }
 
-fn read(hub: &Hub, session: &Session, art_for: &mut u64) -> Result<String> {
+fn read(hub: &Hub, session: &Session, art: &mut Cover) -> Result<String> {
     let p = session.TryGetMediaPropertiesAsync()?.join()?;
     let (title, artist, album) = (p.Title()?.to_string(), p.Artist()?.to_string(), p.AlbumTitle()?.to_string());
-    let mut hash = DefaultHasher::new();
-    (&title, &artist, &album).hash(&mut hash);
-    let track = hash.finish();
-    // Players often publish the cover a moment after the title, so keep trying until there is one.
-    if *art_for != track && let Ok(art) = cover(&p) {
-        *hub.art.lock().unwrap() = art;
-        *art_for = track;
+    let track = hash((&title, &artist, &album));
+    if art.track != track {
+        *art = Cover { track, since: Instant::now(), id: 0 };
+    }
+    // Players often publish the cover a moment after the title, and show the last song's until then.
+    if (art.id == 0 || art.since.elapsed() < Duration::from_secs(10)) && let Ok(bytes) = cover(&p) && !bytes.is_empty() {
+        art.id = hash(&bytes);
+        *hub.art.lock().unwrap() = bytes;
     }
     let status = session.GetPlaybackInfo()?.PlaybackStatus()?;
     let playing = status == Status::Playing;
@@ -65,22 +79,39 @@ fn read(hub: &Hub, session: &Session, art_for: &mut u64) -> Result<String> {
         "type": "nowPlaying", "title": title, "artist": artist, "album": album,
         "playback": if playing { "Playing" } else { "Paused" }, "isPlaying": playing,
         "positionSec": position, "durationSec": duration,
-        "albumArtUrl": (*art_for == track).then(|| format!("/album-art?{track:x}")),
+        "albumArtUrl": (art.id != 0).then(|| format!("/album-art?{:x}", art.id)),
     })
     .to_string())
 }
 
-fn cover(p: &Properties) -> Result<(String, Vec<u8>)> {
+fn cover(p: &Properties) -> Result<Vec<u8>> {
     let stream = p.Thumbnail()?.OpenReadAsync()?.join()?;
     let size = stream.Size()? as u32;
     let reader = DataReader::CreateDataReader(&stream)?;
     reader.LoadAsync(size)?.join()?;
     let mut bytes = vec![0; size as usize];
     reader.ReadBytes(&mut bytes)?;
-    Ok((stream.ContentType()?.to_string(), bytes))
+    Ok(bytes)
 }
 
-/// Captures what the default output plays, only while a page with audio elements is connected.
+/// Every device sound can be read from, for the editor's list.
+pub fn devices() -> Vec<Value> {
+    let Ok(all) = cpal::default_host().devices() else { return Vec::new() };
+    all.filter_map(|d| Some(json!({ "id": d.id().ok()?.to_string(), "name": d.description().ok()?.name(), "input": d.supports_input() }))).collect()
+}
+
+/// The device for the picked source. A picked one that is unplugged is replaced by the default output until it is back.
+fn device_for(source: &str) -> Option<cpal::Device> {
+    let host = cpal::default_host();
+    match source {
+        "auto" | "output" => None,
+        "input" => host.default_input_device(),
+        id => id.parse().ok().and_then(|id| host.device_by_id(&id)),
+    }
+    .or_else(|| host.default_output_device())
+}
+
+/// Captures the picked source, or what the default output plays, only while a page with audio elements is connected.
 pub fn audio(hub: &Hub) {
     loop {
         sleep(Duration::from_millis(500));
@@ -92,9 +123,8 @@ pub fn audio(hub: &Hub) {
 }
 
 fn capture(hub: &Hub) -> std::result::Result<(), Box<dyn std::error::Error>> {
-    let host = cpal::default_host();
-    let device = host.default_output_device().ok_or("no output device")?;
-    let config = device.default_output_config()?.config();
+    let device = device_for(&hub.audio_source()).ok_or("no sound device")?;
+    let config = if device.supports_input() { device.default_input_config() } else { device.default_output_config() }?.config();
     let (rate, channels) = (config.sample_rate as f32, config.channels as usize);
     let pending = Arc::new(Mutex::new(Vec::<f32>::new()));
     let failed = Arc::new(AtomicBool::new(false));
@@ -120,10 +150,10 @@ fn capture(hub: &Hub) -> std::result::Result<(), Box<dyn std::error::Error>> {
         window[WINDOW - new.len()..].copy_from_slice(new);
         let message = analyse(&window, rate).to_string();
         hub.audio.send_if_modified(|old| *old != message && { *old = message; true });
-        if checked.elapsed() > Duration::from_secs(3) {
+        if checked.elapsed() > Duration::from_secs(1) {
             checked = Instant::now();
-            if host.default_output_device().and_then(|d| d.id().ok()) != device.id().ok() {
-                break; // the user switched speakers/headphones
+            if device_for(&hub.audio_source()).and_then(|d| d.id().ok()) != device.id().ok() {
+                break; // another source was picked, or the default device changed
             }
         }
     }

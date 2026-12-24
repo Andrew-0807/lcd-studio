@@ -65,7 +65,7 @@ Generated from the app by `node face.mjs reference`. Do not edit.
 | --- | --- | --- | --- |
 | `css` | Custom CSS | CSS text | `""` |
 
-Also: `name` (shown in the layer list), `id` (letters and digits, for CSS), `hidden`, `locked`.
+Also: `name` (shown in the layer list), `id` (letters and digits, for CSS), `hidden`, `locked`, `group` (elements with the same letters and digits here are selected together).
 Width and height default to the size given with each type below.
 
 ## Text fields
@@ -92,6 +92,7 @@ Content. Default size 300 × 70. Has the text fields.
 | Field | Meaning | Values | Default |
 | --- | --- | --- | --- |
 | `text` | Text | text | `"Your text"` |
+| `liquid` | Liquid glass letters | true, false | `false` |
 
 ### `shape`: Shape
 
@@ -134,6 +135,7 @@ Data. Default size 220 × 100. Has the text fields.
 | `unit` | Show unit | true, false | `true` |
 | `fahrenheit` | Fahrenheit | true, false | `false` |
 | `prefix` | Text before | text | `""` |
+| `liquid` | Liquid glass letters | true, false | `false` |
 
 ### `weather`: Weather
 
@@ -145,6 +147,7 @@ Data. Default size 200 × 80. Has the text fields.
 | `metric` | Show | `"temp"`, `"condition"`, `"icon"`, `"feels"`, `"high"`, `"low"`, `"humidity"`, `"wind"`, `"rain"`, `"uv"`, `"pressure"`, `"sunrise"`, `"sunset"` | `"temp"` |
 | `day` | Day | `"0"`, `"1"`, `"2"`, `"3"`, `"4"`, `"5"`, `"6"`, `"now"` | `"now"` |
 | `fahrenheit` | Fahrenheit | true, false | `false` |
+| `liquid` | Liquid glass letters | true, false | `false` |
 
 ### `radial`: Radial gauge
 
@@ -231,6 +234,7 @@ Time. Default size 320 × 110. Has the text fields.
 | Field | Meaning | Values | Default |
 | --- | --- | --- | --- |
 | `format` | Format | text | `"HH:mm"` |
+| `liquid` | Liquid glass letters | true, false | `false` |
 
 ### `analog`: Analog clock
 
@@ -253,6 +257,7 @@ Time. Default size 320 × 50. Has the text fields.
 | Field | Meaning | Values | Default |
 | --- | --- | --- | --- |
 | `format` | Format | text | `"ddd, D MMM"` |
+| `liquid` | Liquid glass letters | true, false | `false` |
 
 ### `countdown`: Countdown
 
@@ -263,6 +268,7 @@ Time. Default size 360 × 60. Has the text fields.
 | `target` | Until | `YYYY-MM-DDTHH:mm` | `"2027-01-01T00:00"` |
 | `repeat` | Repeat | `"none"`, `"daily"`, `"weekly"`, `"yearly"` | `"yearly"` |
 | `format` | Format | text | `"{d}d {h}:{m}:{s}"` |
+| `liquid` | Liquid glass letters | true, false | `false` |
 
 ### `countup`: Count up
 
@@ -272,6 +278,7 @@ Time. Default size 360 × 60. Has the text fields.
 | --- | --- | --- | --- |
 | `target` | Since | `YYYY-MM-DDTHH:mm` | `"2026-01-01T00:00"` |
 | `format` | Format | text | `"{d} days"` |
+| `liquid` | Liquid glass letters | true, false | `false` |
 
 ### `cover`: Cover art
 
@@ -290,6 +297,7 @@ Audio. Default size 400 × 50. Has the text fields.
 | --- | --- | --- | --- |
 | `show` | Show | `"title"`, `"artist"`, `"album"` | `"title"` |
 | `scroll` | Scroll long text | true, false | `true` |
+| `liquid` | Liquid glass letters | true, false | `false` |
 
 ### `visBars`: Visualizer bars
 

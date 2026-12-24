@@ -32,7 +32,7 @@ export function check(file) {
       if (!(key in kept)) errors.push(`${where}: unknown field "${key}"`);
       else if (Array.isArray(value) && Array.isArray(kept[key])) {
         if (value.length !== kept[key].length) errors.push(`${where}.${key}: ${value.length - kept[key].length} invalid entries are dropped`);
-        else value.forEach((v, i) => (Array.isArray(v) ? isDeepStrictEqual(v, kept[key][i]) || errors.push(`${where}.${key}[${i}]: invalid`) : compare(v, kept[key][i], `${where}.${key}[${i}]`)));
+        else value.forEach((v, i) => (Array.isArray(v) || typeof v !== 'object' ? isDeepStrictEqual(v, kept[key][i]) || errors.push(`${where}.${key}[${i}]: invalid`) : compare(v, kept[key][i], `${where}.${key}[${i}]`)));
       } else if (value && typeof value === 'object' && kept[key]) compare(value, kept[key], `${where}.${key}`);
       else if (!isDeepStrictEqual(value, kept[key])) errors.push(`${where}.${key}: ${JSON.stringify(value)} is not valid, the app uses ${JSON.stringify(kept[key])}`);
     }
@@ -123,7 +123,7 @@ Generated from the app by \`node face.mjs reference\`. Do not edit.
 
 ${Object.entries(COMMON_GROUPS).map(([g, f]) => `### ${g}\n\n${table(f)}`).join('\n\n')}
 
-Also: \`name\` (shown in the layer list), \`id\` (letters and digits, for CSS), \`hidden\`, \`locked\`.
+Also: \`name\` (shown in the layer list), \`id\` (letters and digits, for CSS), \`hidden\`, \`locked\`, \`group\` (elements with the same letters and digits here are selected together).
 Width and height default to the size given with each type below.
 
 ## Text fields

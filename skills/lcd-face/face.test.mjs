@@ -26,3 +26,8 @@ test('the preview keeps embedded media and escapes text', () => {
   assert.match(page, /src="data:image\/gif;base64,R0lGOD=="/);
   assert.doesNotMatch(page, /<\/style><script/);
 });
+test('RGB colors are checked one by one', () => {
+  const face = colors => ({ elements: [{ type: 'shape', fill: { mode: 'rgb', effect: 'breathe', colors } }] });
+  assert.deepEqual(check(face(['#ff0000ff', '#0000ffff'])).errors, []);
+  assert.equal(check(face(['#ff0000ff', 'blue'])).errors.length, 1);
+});

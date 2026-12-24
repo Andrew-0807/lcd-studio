@@ -1,20 +1,66 @@
 // Live data and drawing, shared by the LCD page and the editor preview.
-import { connectPlayer, player } from './nowplaying.js';
-import { onMonitoring } from './nzxt.js';
-import { TYPES, SENSORS, WEATHER_QUERY, backgroundCss, filters, loadState, look, mediaTag, needsAudio, sensorValue, str } from './elements.js';
+import { connectPlayer, currentMedia, player } from './nowplaying.js';
+import { onLcd, onMonitoring } from './nzxt.js';
+import { TYPES, SENSORS, currentRule, pictureColors, WEATHER_QUERY, backgroundCss, filters, loadState, look, mediaTag, needsAudio, sensorValue, str } from './elements.js';
 
 const own = {}; // the server's readings, used while NowPlaying.WebSocket sends nothing
 export const ctx = {
   now: Date.now(), history: {}, icons: new Map(), weather, gpu: 'auto',
-  get media() { return player.media ?? own.media; },
-  get mediaAt() { return player.media ? player.mediaAt : own.mediaAt; },
-  get audio() { return Date.now() - player.audioAt < 3000 ? player.audio : own.audio; },
+  get media() { return currentMedia(own).media; },
+  get mediaAt() { return currentMedia(own).mediaAt; },
+  // A sound source picked in the editor beats the app.
+  get audio() { return ctx.state?.audio === 'auto' && Date.now() - player.audioAt < 3000 ? player.audio : own.audio; },
+  get coverColors() { return coverColors(ctx.media?.albumArtUrl); },
+  travel: { bass: 0, mid: 0, treble: 0, volume: 0 }, // seconds of full sound so far, which push RGB effects ahead
 };
 let redraw = () => {};
 
 let queued;
 export function refresh() {
-  queued ??= setTimeout(() => { queued = undefined; ctx.now = Date.now(); redraw(); });
+  queued ??= setTimeout(() => { queued = undefined; ctx.now = Date.now(); if (ctx.media?.isPlaying) ctx.playedAt = ctx.now; redraw(); });
+}
+
+const art = {};
+function coverColors(url) {
+  if (url === art.url) return art.colors;
+  art.url = url;
+  if (!url) return (art.colors = undefined);
+  // Reading pixels needs permission from the app's server; ours fetches the same cover when it gives none.
+  const load = ([src, ...others]) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (url !== art.url) return;
+      const c = Object.assign(document.createElement('canvas'), { width: 48, height: 48 }).getContext('2d');
+      c.drawImage(img, 0, 0, 48, 48);
+      art.colors = pictureColors(c.getImageData(0, 0, 48, 48).data);
+      refresh();
+    };
+    img.onerror = () => {
+      if (url !== art.url) return;
+      if (others.length) return load(others);
+      art.colors = undefined;
+      refresh();
+    };
+    img.src = src;
+  };
+  load(url.startsWith('/') ? [url] : [`/app-cover?${Date.now()}`, url]);
+  return art.colors; // the last song's, until the new ones are known
+}
+
+let rule;
+/** The preset the LCD shows: the active one, unless a rule for automatic switching applies. */
+export function lcdPreset() {
+  rule = currentRule(ctx.state.auto, ctx, rule);
+  const find = id => ctx.state.presets.find(p => p.id === id);
+  return (rule && find(rule.preset)) ?? find(ctx.state.active);
+}
+let heardAt = 0;
+function heard() {
+  const now = Date.now(), dt = Math.min(200, now - heardAt) / 1000, a = ctx.audio;
+  heardAt = now;
+  for (const band in ctx.travel) ctx.travel[band] += ((a?.[band] ?? 0) / 100) * dt;
+  refresh();
 }
 
 const forecasts = new Map();
@@ -41,10 +87,10 @@ export function setState(state) {
   refresh();
 }
 export function updateAudio() {
-  const wanted = needsAudio(ctx.state.presets.find(p => p.id === ctx.state.active));
+  const wanted = needsAudio(onLcd ? lcdPreset() : ctx.state.presets.find(p => p.id === ctx.state.active));
   if (wanted && !audio) {
     audio = new EventSource('/api/audio');
-    audio.addEventListener('audioVisualizer', e => { own.audio = JSON.parse(e.data); refresh(); });
+    audio.addEventListener('audioVisualizer', e => { own.audio = JSON.parse(e.data); heard(); });
   } else if (!wanted && audio) {
     audio.close();
     audio = own.audio = undefined;
@@ -57,7 +103,7 @@ export function connect(draw, onState = raw => raw && setState(loadState(raw))) 
   const events = new EventSource('/api/events');
   events.addEventListener('state', e => onState(JSON.parse(e.data)));
   events.addEventListener('nowPlaying', e => { own.media = JSON.parse(e.data); own.mediaAt = Date.now(); refresh(); });
-  connectPlayer(type => { if (type === 'nowPlaying' || audio) refresh(); });
+  connectPlayer(type => { if (type === 'nowPlaying') refresh(); else if (audio && ctx.state.audio === 'auto') heard(); });
   onMonitoring(events, data => {
     ctx.data = data;
     ctx.now = Date.now();
@@ -149,11 +195,11 @@ export class Stage {
     shown.forEach((e, z) => {
       let n = this.nodes.get(e.id);
       if (!n) {
-        n = { el: div('el'), react: div('react'), enter: div('enter'), loop: div('loop'), glass: div('glass'), fx: div('fx') };
+        n = { el: div('el'), react: div('react'), enter: div('enter'), loop: div('loop'), glass: div('glass'), lens: div('lens'), fx: div('fx') };
         n.el.append(n.react);
         n.react.append(n.enter);
         n.enter.append(n.loop);
-        n.loop.append(n.glass, n.fx);
+        n.loop.append(n.glass, n.lens, n.fx);
         n.el.dataset.id = e.id;
         n.el.dataset.type = e.type;
         this.nodes.set(e.id, n);

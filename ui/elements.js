@@ -67,21 +67,75 @@ export function scaleColor(stops, value, stepped) {
   const to = channels(s[i + 1][1]);
   return '#' + channels(s[i][1]).map((a, k) => Math.round(a + (to[k] - a) * t).toString(16).padStart(2, '0')).join('');
 }
-export const solid = color => ({ mode: 'solid', color, color2: '#6366f1ff', angle: 90, sensor: 'cpuTemp', stops: SCALES.Classic, stepped: false, motion: 'none', time: 6 });
+export const PALETTES = {
+  Rainbow: ['#ff0000ff', '#ff8000ff', '#ffee00ff', '#00e640ff', '#00d5ffff', '#2b50ffff', '#b026ffff', '#ff1a8cff'],
+  Neon: ['#ff2bd6ff', '#7a2bffff', '#00e5ffff', '#39ff88ff'],
+  Fire: ['#ff1e00ff', '#ff7a00ff', '#ffd000ff'],
+  Ocean: ['#0033ffff', '#00a2ffff', '#00ffd5ff'],
+  Sunset: ['#ff3d6eff', '#ff9a3cff', '#8a3ffcff'],
+  Aurora: ['#00ff95ff', '#00c2ffff', '#9b5cffff'],
+  Police: ['#ff0022ff', '#0044ffff'],
+  Candy: ['#ff8ad4ff', '#a5b4ffff', '#9dfff0ff', '#fff3a0ff'],
+};
+export const MAX_COLORS = 16;
+export const solid = color => ({ mode: 'solid', color, color2: '#6366f1ff', angle: 90, sensor: 'cpuTemp', stops: SCALES.Classic, stepped: false, motion: 'none', time: 6, colors: PALETTES.Rainbow, effect: 'wave', cover: false, beat: 'none', band: 'bass' });
 export const MOTIONS = { none: 'None', rotate: 'Rotate', flow: 'Flow', blend: 'Blend colors' };
 // Moving gradients read their progress (0 to 1) from a CSS variable animated on a lasting wrapper,
 // so redrawing the element does not restart them.
-const moving = (p, name) => p?.mode === 'gradient' && p.motion !== 'none' && `${name} ${p.time}s linear infinite`;
+const moving = (p, name) => (p?.mode === 'gradient' ? p.motion !== 'none' : p?.mode === 'rgb' && !RGB_EFFECTS[p.effect].fixed) && `${name} ${p.time}s linear infinite`;
+
+// RGB effects are one repeating strip of colors that slides over the element. "whole" stretches the strip so
+// far that the element shows one color at a time. light: how bright each color is, as [part of its turn, opacity].
+export const RGB_EFFECTS = {
+  wave: { label: 'Wave: colors travel across' },
+  stripes: { label: 'Stripes: hard-edged wave', light: [[0, 1], [1, 1]] },
+  sweep: { label: 'Sweep: bands of light pass by', light: [[0, 0], [0.5, 1], [1, 0]] },
+  rotate: { label: 'Rotate: colors turn around', turn: true },
+  cycle: { label: 'Cycle: fade from color to color', whole: true },
+  jump: { label: 'Jump: switch from color to color', whole: true, light: [[0, 1], [1, 1]] },
+  breathe: { label: 'Breathe: each color fades in and out', whole: true, light: [[0, 0], [0.2, 0.35], [0.5, 1], [0.8, 0.35], [1, 0]] },
+  heartbeat: { label: 'Heartbeat: two beats per color', whole: true, light: [[0, 0.1], [0.12, 1], [0.26, 0.25], [0.38, 1], [0.7, 0.1], [1, 0.1]] },
+  flicker: { label: 'Flicker: like a faulty neon tube', whole: true, light: [[0, 1], [0.3, 1], [0.31, 0.2], [0.36, 0.2], [0.37, 1], [0.44, 1], [0.45, 0.45], [0.5, 1], [0.8, 1], [0.81, 0.1], [0.9, 0.1], [0.91, 1], [1, 1]] },
+  chase: { label: 'Chase: colors run along the border', border: true }, // drawn by border(); a wave anywhere else
+  still: { label: 'Still: all colors, no movement', fixed: true },
+  solid: { label: 'Solid: only the first color', fixed: true },
+};
+const faded = (c, by) => c.slice(0, 7) + Math.round(channels(c)[3] * by).toString(16).padStart(2, '0');
+export const BEATS = { none: 'Nothing', flash: 'Get brighter', speed: 'Move faster', both: 'Brighter and faster' };
+export const BANDS = { bass: 'Bass', mid: 'Mid', treble: 'Treble', volume: 'Volume' };
+// The paint as it is right now: colors of the current cover, and light and extra travel (0 to 1) from the sound.
+function live(p, ctx) {
+  const { beat, band } = p, level = beat === 'flash' || beat === 'both' ? 0.2 + 0.8 * Math.min(1, (ctx.audio?.[band] ?? 0) / 100) : 1;
+  const ahead = beat === 'speed' || beat === 'both' ? Number((((ctx.travel?.[band] ?? 0) * 4 / p.time) % 1).toFixed(4)) : 0;
+  const colors = (p.cover && ctx.coverColors?.length ? ctx.coverColors : p.colors).map(c => (level < 1 ? faded(c, level) : c));
+  return { colors, effect: p.effect, now: name => (ahead ? `(var(${name}) + ${ahead})` : `var(${name})`) };
+}
+function strip({ colors, effect }) {
+  if (effect === 'solid') return [[0, colors[0]]];
+  const { light, turn } = RGB_EFFECTS[effect], n = colors.length;
+  if (light) return colors.flatMap((c, i) => light.map(([at, by]) => [(i + at) / n, faded(c, by)]));
+  if (turn || effect === 'still') return colors.map((c, i) => [n > 1 ? i / (n - 1) : 0, c]);
+  return [...colors, colors[0]].map((c, i) => [i / n, c]); // ends where it starts, so there is no seam
+}
 
 // Gradients use canvas units so they stay put while a gauge fills up.
 function paint(p, el, ctx, progress = '--fill-t') {
   if (p.mode === 'none') return { def: '', ref: 'none' };
   if (p.mode === 'sensor') return { def: '', ref: scaleColor(p.stops, sensorValue(p.sensor, ctx), p.stepped) };
-  if (p.mode !== 'gradient') return { def: '', ref: p.color };
+  if (p.mode !== 'gradient' && p.mode !== 'rgb') return { def: '', ref: p.color };
   const a = (p.angle * Math.PI) / 180, x = (Math.sin(a) * el.w) / 2, y = (-Math.cos(a) * el.h) / 2, cx = el.w / 2, cy = el.h / 2;
-  const id = `p-${el.id}`, t = `var(${progress})`, slide = p.motion === 'flow' || p.motion === 'blend';
+  const id = `p-${el.id}`, rgb = p.mode === 'rgb' && live(p, ctx), t = rgb ? rgb.now(progress) : `var(${progress})`, turned = `transform:translate(${cx}px,${cy}px) rotate(calc(${t} * 1turn)) translate(${-cx}px,${-cy}px)`;
+  if (p.mode === 'rgb') {
+    const { whole, turn } = RGB_EFFECTS[p.effect], k = whole ? 1000 : 1, by = whole ? -2 * k : 2; // backwards, so the colors come in the listed order
+    const move = turn ? turned : RGB_EFFECTS[p.effect].fixed ? '' : `transform:translate(calc(${t} * ${by * x}px),calc(${t} * ${by * y}px))`;
+    return {
+      ref: `url(#${id})`,
+      def: html`<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${cx - k * x}" y1="${cy - k * y}" x2="${cx + k * x}" y2="${cy + k * y}" spreadMethod="${move && !turn ? 'repeat' : 'pad'}" style="${move}">${strip(rgb).map(([at, c]) => html`<stop offset="${at}" stop-color="${c}"/>`)}</linearGradient>`,
+    };
+  }
+  const slide = p.motion === 'flow' || p.motion === 'blend';
   const k = p.motion === 'blend' ? 8 : 1; // stretched so far that the whole element shows about one color
-  const move = p.motion === 'rotate' ? `transform:translate(${cx}px,${cy}px) rotate(calc(${t} * 1turn)) translate(${-cx}px,${-cy}px)`
+  const move = p.motion === 'rotate' ? turned
     : slide ? `transform:translate(calc(${t} * ${4 * k * x}px),calc(${t} * ${4 * k * y}px))` : '';
   return {
     ref: `url(#${id})`,
@@ -89,6 +143,12 @@ function paint(p, el, ctx, progress = '--fill-t') {
   };
 }
 export function backgroundCss(p, ctx) {
+  if (p.mode === 'rgb') {
+    const { whole, turn } = RGB_EFFECTS[p.effect], rgb = live(p, ctx), t = rgb.now('--fill-t'), run = moving(p, 'fill-t'), size = whole ? 100000 : 100, slides = run && !turn;
+    const stops = strip(rgb).map(([at, c]) => `${c} ` + (slides ? `calc(${at * size}% + ${t} * ${whole ? -size : size}%)` : `${at * 100}%`));
+    if (stops.length === 1) stops.push(stops[0]); // CSS wants two
+    return `${slides ? 'repeating-' : ''}linear-gradient(${turn ? `calc(${p.angle}deg + ${t} * 1turn)` : `${p.angle}deg`}, ${stops.join(', ')})` + (run ? `;animation:${run}` : '');
+  }
   if (p.mode !== 'gradient') return paint(p, { w: 0, h: 0 }, ctx).ref;
   const run = moving(p, 'fill-t'), k = p.motion === 'blend' ? 8 : 1, at = n => `calc(${100 * k * n}% + var(--fill-t) * ${200 * k}%)`;
   if (!run) return `linear-gradient(${p.angle}deg, ${p.color}, ${p.color2})`;
@@ -174,11 +234,13 @@ export function look(e, ctx) {
     react: e.react.length ? `transform:translate(${r.x}px,${r.y}px) rotate(${r.rot}deg) scale(${Math.max(0, r.scale)});transition:transform ${speed}s linear;` : '',
     enter: e.enter === 'none' ? '' : `animation:enter-${e.enter} ${e.enterTime}s ${e.enterDelay}s ease-out both;`,
     loop: e.loop === 'none' ? '' : `--amount:${e.loopAmount};animation:loop-${e.loop} ${e.loopTime}s ${e.loop === 'spin' || e.loop === 'hue' ? 'linear' : 'ease-in-out'} infinite;`,
+    lens: e.liquid ? `${opacity}clip-path:url(#letters-${e.id});backdrop-filter:url(#lens-${e.id}) blur(${e.h * 0.012}px) saturate(1.5) brightness(1.12);` : 'display:none;',
     glass: e.glass ? `${opacity}${shape}backdrop-filter:blur(${e.glass}px);` : 'display:none;',
     fx: opacity + (filter && `filter:${filter};`) + (e.react.length ? `transition:opacity ${speed}s linear,filter ${speed}s linear;` : '') + (running && `animation:${running};`),
   };
 }
 const TYPO = [
+  bool('liquid', 'Liquid glass letters', false),
   text('font', 'Font', 'system-ui', { list: 'fonts' }),
   sel('weight', 'Weight', '700', ['300', '400', '500', '600', '700', '800', '900']),
   sel('align', 'Align', 'middle', { start: 'Left', middle: 'Center', end: 'Right' }),
@@ -191,10 +253,25 @@ const GAUGE = (sensor, c = '#2dd4bfff') => [
 ];
 
 // ---------- drawing helpers ----------
-function label(d, ctx, value) {
+// Glass letters: the wrapper behind the drawing (lens, in look) bends and blurs what is behind the element, cut to
+// #letters. On top come a tint in the text color and light on the edges, both made here.
+function liquid(d, tint, letters, outlined) {
+  const u = d.h / 100, region = `filterUnits="userSpaceOnUse" x="${-d.h}" y="${-d.h}" width="${d.w + 2 * d.h}" height="${3 * d.h}" color-interpolation-filters="sRGB"`;
+  const light = (azimuth, color, strength) => html`<feSpecularLighting in="bump" surfaceScale="${9 * u}" specularConstant="${strength}" specularExponent="22" lighting-color="${color}" result="lit"><feDistantLight azimuth="${azimuth}" elevation="38"/></feSpecularLighting><feComposite in="lit" in2="SourceAlpha" operator="in" result="lit${azimuth}"/>`;
+  return html`<defs><clipPath id="letters-${d.id}">${letters('')}</clipPath>
+    <filter id="lens-${d.id}" ${raw(region)}><feTurbulence type="fractalNoise" baseFrequency="${0.02 / Math.max(0.3, u)}" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="${60 * u}" xChannelSelector="R" yChannelSelector="G"/></filter>
+    <filter id="shine-${d.id}" ${raw(region)}><feGaussianBlur in="SourceAlpha" stdDeviation="${2.4 * u}" result="bump"/>${light(235, '#fff', 1.5)}${light(55, '#fff', 0.7)}
+      <feOffset in="bump" dy="${2 * u}"/><feComponentTransfer><feFuncR type="linear" slope="0"/><feFuncG type="linear" slope="0"/><feFuncB type="linear" slope="0"/><feFuncA type="linear" slope=".45"/></feComponentTransfer><feComposite in2="SourceAlpha" operator="out" result="shadow"/>
+      <feMorphology in="SourceAlpha" radius="${Math.max(0.6, 0.9 * u)}"/><feGaussianBlur stdDeviation="${0.5 * u}" result="inside"/><feFlood flood-color="#fff" flood-opacity=".5"/><feComposite in2="SourceAlpha" operator="in"/><feComposite in2="inside" operator="out" result="rim"/>
+      <feMerge><feMergeNode in="shadow"/><feMergeNode in="rim"/><feMergeNode in="lit235"/><feMergeNode in="lit55"/></feMerge></filter></defs>
+    ${outlined && letters(html`fill="none" ${outlined}`)}${letters(html`fill="${tint}" fill-opacity=".22"`)}<g filter="url(#shine-${d.id})">${letters(raw('fill="#fff"'))}</g>`;
+}
+function label(d, ctx, value, fit = 1) {
   const p = paint(d.fill, d, ctx);
   const x = { start: 0, middle: d.w / 2, end: d.w }[d.align];
-  return html`${p.def}<text x="${x}" y="${d.h / 2}" dominant-baseline="central" text-anchor="${d.align}" font-family="${d.font}, system-ui, sans-serif" font-weight="${d.weight}" font-size="${d.h * 0.8}" letter-spacing="${d.spacing}" fill="${p.ref}" stroke="${d.stroke}" stroke-width="${d.strokeW}" stroke-linejoin="round" paint-order="stroke" style="font-variant-numeric:tabular-nums;white-space:pre">${d.upper ? String(value).toUpperCase() : value}</text>`;
+  const letters = attrs => html`<text x="${x}" y="${d.h / 2}" dominant-baseline="central" text-anchor="${d.align}" font-family="${d.font}, system-ui, sans-serif" font-weight="${d.weight}" font-size="${d.h * 0.8 * fit}" letter-spacing="${d.spacing}" ${attrs} style="font-variant-numeric:tabular-nums;white-space:pre">${d.upper ? String(value).toUpperCase() : value}</text>`;
+  const outlined = html`stroke="${d.stroke}" stroke-width="${d.strokeW}" stroke-linejoin="round" paint-order="stroke"`;
+  return html`${p.def}${d.liquid ? liquid(d, p.ref, letters, d.strokeW > 0 && outlined) : letters(html`fill="${p.ref}" ${outlined}`)}`;
 }
 const level = (d, ctx) => {
   const v = sensorValue(d.sensor, ctx);
@@ -322,6 +399,11 @@ function outline(d) {
   if (shape && d.kind === 'triangle') return html`<polygon points="${d.w / 2},${s / 2} ${d.w - s / 2},${d.h - s / 2} ${s / 2},${d.h - s / 2}" pathLength="100"/>`;
   return html`<rect x="${s / 2}" y="${s / 2}" width="${w}" height="${h}" rx="${shape ? d.radius : d.borderRadius}" pathLength="100"/>`;
 }
+const CHASE = 64; // pieces the border is cut into, each in its own color
+function chase(d, ctx) {
+  const rgb = live(d.borderFill, ctx), stops = strip({ ...rgb, effect: 'wave' }), piece = 100 / CHASE;
+  return range(CHASE).map(i => html`<g stroke="${scaleColor(stops, i / CHASE)}" stroke-dasharray="${piece + 0.2} ${100 - piece - 0.2}" style="stroke-dashoffset:calc((${-i * piece} - ${rgb.now('--edge-t')} * 100) * 1px)">${outline(d)}</g>`);
+}
 function border(d, ctx) {
   if (!d.borderW) return html``;
   const p = paint(d.borderFill, { id: `${d.id}-border`, w: d.w, h: d.h }, ctx, '--edge-t');
@@ -331,7 +413,13 @@ function border(d, ctx) {
     solid: () => outline(d), dashes: () => line(`${gap(6) * 0.6} ${gap(6) * 0.4}`), dots: () => line(`0 ${gap(2.2)}`),
     comet: () => [[36, 0.25], [24, 0.4], [12, 1]].map(([long, opacity]) => line(`${long} ${100 - long}`, long, opacity)), // tails that end at one head
   }[d.borderLine]();
-  return html`${p.def}<g class="border" fill="none" stroke="${p.ref}" stroke-width="${d.borderW}" stroke-linejoin="round" stroke-linecap="${d.borderLine === 'solid' || d.borderLine === 'dashes' ? 'butt' : 'round'}" style="opacity:calc(1 - var(--breath) * ${d.breathe / 100})">
+  const cap = d.borderLine === 'solid' || d.borderLine === 'dashes' ? 'butt' : 'round';
+  if (d.borderFill.mode === 'rgb' && d.borderFill.effect === 'chase') { // the line becomes a mask over the running colors
+    const pieces = chase(d, ctx), masked = d.borderLine !== 'solid';
+    return html`${masked && html`<mask id="line-${d.id}" maskUnits="userSpaceOnUse" x="${-d.borderW}" y="${-d.borderW}" width="${d.w + 2 * d.borderW}" height="${d.h + 2 * d.borderW}"><g fill="none" stroke="#fff" stroke-width="${d.borderW}" stroke-linecap="${cap}">${lines}</g></mask>`}<g class="border" fill="none" stroke-width="${d.borderW}" style="opacity:calc(1 - var(--breath) * ${d.breathe / 100})">
+      ${d.borderGlow > 0 && html`<g style="filter:blur(${d.borderGlow / 3}px)"><g mask="${masked ? `url(#line-${d.id})` : 'none'}">${pieces}</g></g>`}<g mask="${masked ? `url(#line-${d.id})` : 'none'}">${pieces}</g></g>`;
+  }
+  return html`${p.def}<g class="border" fill="none" stroke="${p.ref}" stroke-width="${d.borderW}" stroke-linejoin="round" stroke-linecap="${cap}" style="opacity:calc(1 - var(--breath) * ${d.breathe / 100})">
     ${d.borderGlow > 0 && html`<g style="filter:blur(${d.borderGlow / 3}px)">${lines}</g>`}${lines}</g>`;
 }
 
@@ -423,6 +511,7 @@ export const TYPES = {
   track: T('Audio', 'Now playing text', [400, 50], [sel('show', 'Show', 'title', { title: 'Title', artist: 'Artist', album: 'Album' }), bool('scroll', 'Scroll long text', true), ...TYPO], (d, c) => {
     const value = c.media?.[d.show] || '--', width = value.length * d.h * 0.45 + d.h;
     if (!d.scroll || width - d.h <= d.w) return label(d, c, value);
+    if (d.liquid) return label(d, c, value, Math.max(0.5, d.w / (width - d.h))); // the lens cannot follow scrolling letters, so shrink them
     return html`<svg width="${d.w}" height="${d.h}" overflow="hidden"><g class="marquee" style="--shift:-${width}px;animation-duration:${width / 60}s">${label({ ...d, align: 'start' }, c, value)}<g transform="translate(${width} 0)">${label({ ...d, align: 'start' }, c, value)}</g></g></svg>`;
   }),
   visBars: T('Audio', 'Visualizer bars', [400, 160], [fillF('#2dd4bfff'), num('bars', 'Bars', 24, 4, 64), num('gap', 'Gap', 5, 0, 20), num('radius', 'Bar radius', 4, 0, 30), bool('mirror', 'Mirror', false)], (d, c) => {
@@ -446,7 +535,7 @@ export const BACKGROUND = [
   num('opacity', 'Media opacity', 1, 0, 1, 0.05), num('blur', 'Blur', 0, 0, 40), ...FILTERS,
 ];
 
-export const needsAudio = preset => /"(visBars|visWave|visCircle|audio[A-Z]\w+)"/.test(JSON.stringify(preset.elements)) || /"audio[A-Z]\w+"/.test(JSON.stringify(preset.bg));
+export const needsAudio = preset => /"(visBars|visWave|visCircle|audio[A-Z]\w+)"|"beat":"(flash|speed|both)"/.test(JSON.stringify([preset.elements, preset.bg]));
 
 // ---------- normalising (load, import, create) ----------
 const HEX = /^#[0-9a-f]{8}$/i;
@@ -464,13 +553,16 @@ function clean(v, f) {
       return { prop: r.prop, sensor: r.sensor, min: n(r.min, 0), max: n(r.max, 100), from: n(r.from, REACTIONS[r.prop][1]), to: n(r.to, REACTIONS[r.prop][2]) };
     });
     case 'paint': {
+      const colors = Array.isArray(v?.colors) ? v.colors.filter(c => HEX.test(c)).slice(0, MAX_COLORS) : [];
       const stops = Array.isArray(v?.stops) ? v.stops.filter(s => Number.isFinite(s?.[0]) && HEX.test(s[1])).map(s => [s[0], s[1]]) : [];
       return {
-        mode: ['none', 'solid', 'gradient', 'sensor'].includes(v?.mode) ? v.mode : f.def.mode,
+        mode: ['none', 'solid', 'gradient', 'rgb', 'sensor'].includes(v?.mode) ? v.mode : f.def.mode,
         color: okColor(v?.color, f.def.color), color2: okColor(v?.color2, f.def.color2),
         angle: okNumber(v?.angle, { min: 0, max: 360, def: 90 }), sensor: Object.hasOwn(SENSORS, v?.sensor) ? v.sensor : 'cpuTemp',
         stops: stops.length ? stops : structuredClone(f.def.stops), stepped: v?.stepped === true,
         motion: Object.hasOwn(MOTIONS, v?.motion) ? v.motion : 'none', time: okNumber(v?.time, { min: 0.2, max: 60, def: 6 }),
+        colors: colors.length ? colors : [...f.def.colors], effect: Object.hasOwn(RGB_EFFECTS, v?.effect) ? v.effect : 'wave',
+        cover: v?.cover === true, beat: Object.hasOwn(BEATS, v?.beat) ? v.beat : 'none', band: Object.hasOwn(BANDS, v?.band) ? v.band : 'bass',
       };
     }
     default: return typeof v === 'string' ? v : f.def;
@@ -483,7 +575,7 @@ export function element(type, props = {}) {
   const t = TYPES[type];
   // Shapes saved before 0.2.1 kept their border in strokeW and stroke.
   if (type === 'shape' && props.strokeW && props.borderW === undefined) props = { ...props, borderW: props.strokeW, borderFill: solid(okColor(props.stroke, '#ffffffff')) };
-  return { id: okId(props.id), type, name: String(props.name || t.name), hidden: props.hidden === true, locked: props.locked === true, ...cleanAll([...COMMON, ...t.fields], { w: t.size[0], h: t.size[1], ...props }) };
+  return { id: okId(props.id), type, name: String(props.name || t.name), hidden: props.hidden === true, locked: props.locked === true, group: /^[a-z0-9]+$/i.test(props.group) && typeof props.group === 'string' ? props.group : '', ...cleanAll([...COMMON, ...t.fields], { w: t.size[0], h: t.size[1], ...props }) };
 }
 export function preset(p) {
   if (!p || typeof p !== 'object' || !Array.isArray(p.elements)) throw new Error('This file is not an LCD Studio preset.');
@@ -502,11 +594,45 @@ export function importedPreset(file) {
   const p = preset(file);
   return { ...p, cssBlocked: hasCss(p), agent: false, agentCss: false };
 }
+// ---------- automatic switching: the first rule that applies picks the preset on the LCD ----------
+export const RULES = { music: 'Music is playing', sensor: 'A reading is high', time: 'It is a time of day' };
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+export const rule = (r, preset) => ({
+  when: Object.hasOwn(RULES, r?.when) ? r.when : 'music', preset,
+  sensor: SENSORS[r?.sensor]?.max && !/^(audio|track)/.test(r.sensor) ? r.sensor : 'cpuTemp', at: Number.isFinite(r?.at) ? r.at : 80,
+  from: TIME.test(r?.from) ? r.from : '22:00', to: TIME.test(r?.to) ? r.to : '07:00',
+});
+const cleanRules = (rules, presets) => (Array.isArray(rules) ? rules : []).filter(r => presets.some(p => p.id === r?.preset)).slice(0, 20).map(r => rule(r, r.preset));
+function applies(r, ctx, held) {
+  if (r.when === 'music') return ctx.now - (ctx.playedAt ?? -Infinity) < 5000; // songs have short gaps between them
+  if (r.when === 'sensor') return sensorValue(r.sensor, ctx) >= r.at - (held ? 3 : 0); // a reading around the limit must not flicker
+  const now = formatDate(new Date(ctx.now), 'HH:mm');
+  return r.from <= r.to ? now >= r.from && now < r.to : now >= r.from || now < r.to; // over midnight
+}
+// was: the rule that applied last time
+export const currentRule = (rules, ctx, was) => rules.find(r => applies(r, ctx, JSON.stringify(r) === JSON.stringify(was)));
+
+// The strongest, clearly different colors of a picture (RGBA bytes), bright enough for the LCD.
+export function pictureColors(data) {
+  const bins = new Map();
+  for (let i = 0; i < data.length; i += 4) {
+    const key = (data[i] >> 5) * 64 + (data[i + 1] >> 5) * 8 + (data[i + 2] >> 5), b = bins.get(key) ?? [0, 0, 0, 0];
+    bins.set(key, [b[0] + data[i], b[1] + data[i + 1], b[2] + data[i + 2], b[3] + 1]);
+  }
+  const found = [...bins.values()].map(([r, g, b, n]) => {
+    const c = [r / n, g / n, b / n], top = Math.max(...c), lift = Math.min(6, Math.max(1, 190 / Math.max(1, top)));
+    return { c: c.map(x => Math.min(255, Math.max(x * lift, top < 25 ? 90 : 0))), score: n * (0.08 + (top - Math.min(...c)) / 255) };
+  }).sort((a, b) => b.score - a.score);
+  const out = [];
+  for (const { c } of found) if (out.length < 5 && out.every(o => Math.hypot(...o.map((x, i) => x - c[i])) > 80)) out.push(c);
+  return out.map(c => `#${c.map(x => Math.round(x).toString(16).padStart(2, '0')).join('')}ff`);
+}
+
 // agent: made by an agent, which may replace it. agentCss: the user allowed that agent's CSS for it.
 export function loadState(s) {
   const presets = s.presets.map(preset);
   if (!presets.length) presets.push(...starters());
-  return { gpu: String(s.gpu ?? 'auto'), presets, active: presets.some(p => p.id === s.active) ? s.active : presets[0].id };
+  return { gpu: String(s.gpu ?? 'auto'), audio: String(s.audio ?? 'auto'), auto: cleanRules(s.auto, presets), presets, active: presets.some(p => p.id === s.active) ? s.active : presets[0].id };
 }
 
 // ---------- starter presets ----------
@@ -527,4 +653,37 @@ export const starters = () => [
     { type: 'visCircle', w: 620, h: 620, inner: 72, fill: grad('#f5b942ff', '#2dd4bfff', 180) }, { type: 'cover', y: 260, w: 250, h: 250, style: 'circle', spin: true },
     { type: 'track', show: 'title', y: 425, w: 340, h: 48 }, { type: 'track', show: 'artist', y: 470, w: 300, h: 34, weight: '400', fill: solid('#c3b5d6ff') },
     { type: 'bar', name: 'Track progress', sensor: 'trackProgress', y: 510, w: 240, h: 8, radius: 4 } ] },
+].map(preset);
+
+// ---------- ready-made presets, added from the editor ----------
+const rgb = (effect, colors, more) => ({ ...solid('#ffffffff'), mode: 'rgb', effect, colors: PALETTES[colors] ?? PALETTES.Rainbow, ...more });
+const cover = (effect, more) => rgb(effect, 'Sunset', { cover: true, ...more });
+const black = { fill: solid('#050608ff') };
+export const gallery = () => [
+  { name: 'Liquid glass', bg: { fill: rgb('wave', 'Aurora', { time: 24, angle: 135 }) }, elements: [
+    { type: 'shape', kind: 'ellipse', x: 200, y: 210, w: 260, h: 260, fill: rgb('cycle', 'Sunset', { time: 20 }), loop: 'float', loopTime: 9, loopAmount: 40, blur: 6 },
+    { type: 'shape', kind: 'ellipse', x: 470, y: 440, w: 200, h: 200, fill: rgb('cycle', 'Ocean', { time: 16 }), loop: 'float', loopTime: 7, loopAmount: 50, blur: 4 },
+    { type: 'clock', y: 300, w: 560, h: 220, liquid: true, weight: '800' }, { type: 'date', y: 430, w: 420, h: 60, liquid: true, weight: '800' } ] },
+  { name: 'RGB ring', bg: black, elements: [
+    { type: 'shape', name: 'LED ring', kind: 'ellipse', w: 616, h: 616, fill: { mode: 'none' }, borderW: 20, borderGlow: 40, borderFill: rgb('chase', 'Rainbow', { time: 8 }) },
+    { type: 'text', text: 'CPU', y: 180, w: 200, ...small }, { type: 'sensor', y: 285, w: 420, h: 180, sensor: 'cpuTemp' },
+    { type: 'text', text: 'GPU', x: 215, y: 425, w: 120, ...small }, { type: 'sensor', x: 215, y: 480, w: 180, h: 70, sensor: 'gpuTemp' },
+    { type: 'text', text: 'LIQUID', x: 425, y: 425, w: 170, ...small }, { type: 'sensor', x: 425, y: 480, w: 180, h: 70, sensor: 'liquidTemp' } ] },
+  { name: 'Album glow', bg: black, elements: [
+    { type: 'visCircle', w: 630, h: 630, inner: 76, bars: 80, fill: cover('rotate', { time: 14 }) },
+    { type: 'cover', y: 270, w: 290, h: 290, style: 'circle', borderW: 10, borderGlow: 45, borderFill: cover('chase', { beat: 'both', time: 8 }) },
+    { type: 'track', show: 'title', y: 455, w: 340, h: 48 }, { type: 'track', show: 'artist', y: 503, w: 280, h: 34, weight: '500', fill: cover('solid') } ] },
+  { name: 'Bass reactor', bg: black, elements: [
+    { type: 'shape', name: 'Outer ring', kind: 'ellipse', w: 610, h: 610, fill: { mode: 'none' }, borderW: 16, borderLine: 'dashes', borderTime: 20, borderGlow: 30, borderFill: rgb('chase', 'Neon', { beat: 'speed' }) },
+    { type: 'shape', name: 'Core', kind: 'ellipse', w: 250, h: 250, fill: rgb('cycle', 'Neon', { time: 12, beat: 'flash' }), shadowColor: '#7a2bffff', react: [{ prop: 'scale', sensor: 'audioBass', min: 10, max: 90, from: 0.8, to: 1.25 }, { prop: 'shadow', sensor: 'audioBass', min: 0, max: 100, from: 10, to: 60 }] },
+    { type: 'visCircle', w: 540, h: 540, inner: 62, bars: 72, fill: rgb('rotate', 'Neon', { time: 10 }) }, { type: 'clock', w: 220, h: 80 } ] },
+  { name: 'Vinyl', bg: { fill: cover('cycle', { time: 30 }), brightness: 0.5 }, elements: [
+    { type: 'shape', name: 'Shade', kind: 'ellipse', w: 640, h: 640, fill: solid('#000000aa') }, { type: 'cover', y: 270, w: 400, h: 400, style: 'vinyl', spin: true },
+    { type: 'track', show: 'title', y: 515, w: 360, h: 46 }, { type: 'track', show: 'artist', y: 560, w: 260, h: 32, weight: '400' } ] },
+  { name: 'Overheating', bg: { fill: rgb('breathe', 'Fire', { colors: ['#a00000ff'], time: 2 }) }, elements: [
+    { type: 'shape', name: 'Alarm ring', kind: 'ellipse', w: 620, h: 620, fill: { mode: 'none' }, borderW: 22, borderLine: 'comet', borderTime: 2, borderGlow: 40, borderFill: rgb('cycle', 'Fire', { time: 3 }) },
+    { type: 'icon', icon: 'thermometer', y: 165, w: 110, h: 110, loop: 'pulse', loopTime: 1 }, { type: 'sensor', y: 310, w: 460, h: 190, sensor: 'cpuTemp' },
+    { type: 'text', text: 'GPU', x: 240, y: 460, w: 110, h: 44 }, { type: 'sensor', x: 390, y: 460, w: 180, h: 70, sensor: 'gpuTemp' } ] },
+  { name: 'Night', bg: { fill: solid('#000000ff') }, elements: [
+    { type: 'clock', w: 460, h: 170, weight: '300', fill: solid('#7a2a1cff') }, { type: 'date', y: 420, w: 320, h: 40, weight: '400', fill: solid('#5a2016ff') } ] },
 ].map(preset);

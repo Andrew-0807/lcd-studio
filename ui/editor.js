@@ -1,5 +1,6 @@
-import { BACKGROUND, COMMON, COMMON_GROUPS, CSS_FIELD, MOTIONS, REACTIONS, SCALES, SENSORS, SIZE, TYPES, element, hasCss, importedPreset, loadState, newId, preset, starters } from './elements.js';
-import { Stage, connect, cssProblem, ctx, refresh, setState, updateAudio } from './stage.js';
+import { BACKGROUND, BANDS, BEATS, MAX_COLORS, RULES, gallery, rule, PALETTES, RGB_EFFECTS, backgroundCss, COMMON, COMMON_GROUPS, CSS_FIELD, MOTIONS, REACTIONS, SCALES, SENSORS, SIZE, TYPES, element, hasCss, importedPreset, loadState, newId, preset, starters } from './elements.js';
+import { player } from './nowplaying.js';
+import { Stage, connect, lcdPreset, cssProblem, ctx, refresh, setState, updateAudio } from './stage.js';
 
 const LISTS = {
   fonts: ['system-ui', 'Segoe UI', 'Consolas', 'Impact', 'Inter', 'Roboto', 'Montserrat', 'Poppins', 'Oswald', 'Bebas Neue', 'Orbitron', 'Rajdhani', 'Exo 2', 'Audiowide', 'Michroma',
@@ -41,7 +42,7 @@ const ui = {
   presets: h('ul'), layers: h('ul'), inspector: h('aside', { className: 'panel right', 'aria-label': 'Properties' }),
   canvas: h('div', { className: 'canvas' }), clip: h('div', { className: 'clip' }), box: h('div', { className: 'box', hidden: true }),
   guideX: h('div', { className: 'guide x', hidden: true }), guideY: h('div', { className: 'guide y', hidden: true }),
-  main: h('main'), toast: h('div', { className: 'toast', role: 'status', hidden: true }), status: h('span', { className: 'status', role: 'status' }),
+  main: h('main'), toast: h('div', { className: 'toast', role: 'status', hidden: true }), status: h('span', { className: 'status', role: 'status' }), showing: h('span', { className: 'showing' }), others: h('div'),
   undo: icon('undo-2', 'Undo (Ctrl+Z)', () => travel(undoStack, redoStack)), redo: icon('redo-2', 'Redo (Ctrl+Y)', () => travel(redoStack, undoStack)),
   file: h('input', { type: 'file', accept: '.json', hidden: true, onchange: e => importFile(e.target) }),
 };
@@ -54,20 +55,30 @@ const help = h('dialog', { className: 'help' },
   h('form', { method: 'dialog' }, h('button', {}, 'Close')));
 const addMenu = h('div', { id: 'add-menu', popover: 'auto' }, Object.entries(GROUP_ICONS).map(([group, groupIcon]) =>
   h('section', {}, h('h3', { 'data-icon': groupIcon }, group), Object.entries(TYPES).filter(([, t]) => t.group === group).map(([type, t]) => h('button', { type: 'button', onclick: () => { addMenu.hidePopover(); add(type); } }, t.name)))));
+const readyMade = h('dialog', { className: 'help gallery', 'aria-label': 'Ready-made presets' }, h('h2', {}, 'Ready-made presets'), h('div', { className: 'thumbs' }), h('form', { method: 'dialog' }, h('button', {}, 'Close')));
+function openGallery() {
+  const thumbs = readyMade.querySelector('.thumbs');
+  if (!thumbs.childElementCount) for (const p of gallery()) {
+    const frame = h('div', { className: 'thumb', 'aria-hidden': true });
+    thumbs.append(h('button', { type: 'button', onclick: () => { readyMade.close(); addPreset(p); } }, frame, p.name));
+    new Stage(frame).draw(p);
+  }
+  readyMade.showModal();
+}
 document.body.className = 'editor';
 document.body.append(
   h('header', {}, h('h1', {}, 'LCD Studio'), h('button', { type: 'button', className: 'primary', popovertarget: 'add-menu', 'data-icon': 'plus' }, 'Add element'), addMenu, ui.undo, ui.redo,
-    icon('copy', 'Duplicate (Ctrl+D)', duplicate), icon('trash', 'Delete (Del)', remove), ui.status, h('span', { className: 'spacer' }),
+    icon('copy', 'Duplicate (Ctrl+D)', duplicate), icon('trash', 'Delete (Del)', remove), ui.status, ui.showing, h('span', { className: 'spacer' }),
     h('button', { type: 'button', 'data-icon': 'upload', onclick: () => ui.file.click() }, 'Import'), h('button', { type: 'button', 'data-icon': 'download', onclick: exportPreset }, 'Export'),
     h('button', { type: 'button', 'data-icon': 'monitor', onclick: () => help.showModal() }, 'Show on Kraken'), ui.file),
   h('aside', { className: 'panel left', 'aria-label': 'Presets and layers' },
-    h('div', { className: 'head' }, h('h2', {}, 'Presets'), icon('plus', 'New preset', () => addPreset({ name: 'New preset', elements: [] })), icon('copy', 'Duplicate preset', () => addPreset({ ...cur(), id: undefined, agent: false, agentCss: false, name: `${cur().name} copy` })),
+    h('div', { className: 'head' }, h('h2', {}, 'Presets'), icon('layout-template', 'Ready-made presets', openGallery), icon('plus', 'New preset', () => addPreset({ name: 'New preset', elements: [] })), icon('copy', 'Duplicate preset', () => addPreset({ ...cur(), id: undefined, agent: false, agentCss: false, name: `${cur().name} copy` })),
       icon('trash', 'Delete preset', removePreset)), ui.presets,
     h('div', { className: 'head' }, h('h2', {}, 'Layers')), ui.layers),
-  ui.main, ui.inspector, ui.toast, help,
+  ui.main, ui.inspector, ui.toast, help, readyMade,
   ...Object.entries(LISTS).map(([id, items]) => h('datalist', { id }, items.map(value => h('option', { value })))));
 ui.main.append(ui.canvas);
-ui.canvas.append(ui.clip, ui.guideX, ui.guideY, ui.box);
+ui.canvas.append(ui.clip, ui.guideX, ui.guideY, ui.others, ui.box);
 const stage = new Stage(ui.clip);
 
 // ---------- state, undo, saving ----------
@@ -77,6 +88,9 @@ const undoStack = [], redoStack = [];
 let last = {};
 const cur = () => ctx.state.presets.find(p => p.id === ctx.state.active);
 const find = () => cur().elements.find(e => e.id === selected);
+const also = new Set(); // ids selected next to `selected`
+const picked = () => cur().elements.filter(e => e.id === selected || also.has(e.id));
+const mates = id => { const g = cur().elements.find(e => e.id === id)?.group; return g ? cur().elements.filter(e => e.group === g).map(e => e.id) : [id]; };
 
 function edit(change, key) {
   const before = JSON.stringify(ctx.state);
@@ -119,6 +133,18 @@ addEventListener('pagehide', () => timer && flush());
 // ---------- actions ----------
 function select(id) {
   selected = id;
+  also.clear();
+  if (id !== 'bg') mates(id).forEach(m => m !== id && also.add(m));
+  show();
+}
+function toggle(id) { // Shift or Ctrl + click
+  if (!find()) return select(id);
+  const now = new Set(picked().map(e => e.id)), had = now.has(id);
+  for (const m of mates(id)) had ? now.delete(m) : now.add(m);
+  selected = had ? [...now][0] ?? 'bg' : id;
+  now.delete(selected);
+  also.clear();
+  now.forEach(x => also.add(x));
   show();
 }
 function add(type) {
@@ -127,18 +153,37 @@ function add(type) {
   select(el.id);
 }
 function duplicate() {
-  const source = find();
-  if (!source) return;
-  paste(source);
+  if (find()) paste(picked());
 }
-function paste(source) {
-  const el = element(source.type, { ...structuredClone(source), id: undefined, x: source.x + 20, y: source.y + 20 });
-  edit(() => cur().elements.push(el));
-  select(el.id);
+function paste(sources) {
+  const groups = {}; // copies form their own group
+  const copies = sources.map(s => element(s.type, { ...structuredClone(s), id: undefined, group: s.group && (groups[s.group] ??= newId()), x: s.x + 20, y: s.y + 20 }));
+  edit(() => cur().elements.push(...copies));
+  selected = copies.at(-1).id;
+  also.clear();
+  copies.slice(0, -1).forEach(c => also.add(c.id));
+  show();
+}
+function align(axis, to) {
+  const size = axis === 'x' ? 'w' : 'h', els = picked().filter(e => !e.locked);
+  const from = Math.min(...els.map(e => e[axis] - e[size] / 2)), end = Math.max(...els.map(e => e[axis] + e[size] / 2));
+  edit(() => {
+    if (to === 'spread') { // equal gaps
+      els.sort((a, b) => a[axis] - b[axis]);
+      const gap = (end - from - els.reduce((n, e) => n + e[size], 0)) / Math.max(1, els.length - 1);
+      let at = from;
+      for (const e of els) { e[axis] = Math.round(at + e[size] / 2); at += e[size] + gap; }
+    } else for (const e of els) e[axis] = Math.round(to === 'start' ? from + e[size] / 2 : to === 'end' ? end - e[size] / 2 : (from + end) / 2);
+  });
+  box();
+}
+function setGroup(id) {
+  edit(() => picked().forEach(e => (e.group = id)));
+  show();
 }
 function remove() {
   if (!find()) return;
-  edit(() => (cur().elements = cur().elements.filter(e => e.id !== selected)));
+  edit(() => { const gone = picked(); cur().elements = cur().elements.filter(e => !gone.includes(e)); });
   select('bg');
 }
 function addPreset(source) {
@@ -149,7 +194,7 @@ function addPreset(source) {
 function removePreset() {
   if (ctx.state.presets.length === 1) return toast('This is your only preset. Add another one first.');
   const name = cur().name;
-  edit(() => { ctx.state.presets = ctx.state.presets.filter(p => p !== cur()); ctx.state.active = ctx.state.presets[0].id; });
+  edit(() => { const gone = cur(); ctx.state.presets = ctx.state.presets.filter(p => p !== gone); ctx.state.auto = ctx.state.auto.filter(r => r.preset !== gone.id); ctx.state.active = ctx.state.presets[0].id; });
   select('bg');
   toast(`Deleted "${name}". Press Ctrl+Z to bring it back.`);
 }
@@ -204,7 +249,7 @@ function lists() {
   ui.redo.disabled = !redoStack.length;
   ui.presets.replaceChildren(...ctx.state.presets.map(p => h('li', { className: p === cur() ? 'on' : '' },
     h('button', { type: 'button', 'aria-pressed': p === cur(), onclick: () => { if (p === cur()) return select('bg'); edit(() => (ctx.state.active = p.id)); select('bg'); } }, p.name))));
-  const row = (id, name, ...tools) => h('li', { className: selected === id ? 'on' : '' }, h('button', { type: 'button', 'aria-pressed': selected === id, onclick: () => select(id) }, name), ...tools);
+  const row = (id, name, ...tools) => h('li', { className: selected === id || also.has(id) ? 'on' : '' }, h('button', { type: 'button', 'aria-pressed': selected === id || also.has(id), onclick: ev => (id !== 'bg' && (ev.shiftKey || ev.ctrlKey) ? toggle(id) : select(id)) }, name), ...tools);
   ui.layers.replaceChildren(...[...cur().elements].reverse().map(e => row(e.id, e.name,
     icon('chevron-up', `Bring ${e.name} forward`, () => reorder(e, 1)), icon('chevron-down', `Send ${e.name} back`, () => reorder(e, -1)),
     icon(e.locked ? 'lock' : 'lock-open', e.locked ? `Unlock ${e.name}` : `Lock ${e.name}`, () => { edit(() => (e.locked = !e.locked)); box(); }),
@@ -214,9 +259,13 @@ function lists() {
 
 // ---------- inspector, generated from the field lists ----------
 let syncs = []; // keep the number boxes current while dragging on the canvas
-function control(f, o, prefix = '') {
+// A border setting does nothing at width 0, so touching one gives the border a width.
+function wakeBorder(o, key) {
+  if (o.borderW === 0 && ['borderFill', 'borderLine', 'borderGlow', 'breathe'].includes(key)) o.borderW = 6;
+}
+function control(f, o, prefix = '', after = () => wakeBorder(o, f.key)) {
   const key = `${selected}.${prefix}${f.key}`;
-  const set = v => edit(() => (o[f.key] = v), key);
+  const set = v => { edit(() => { o[f.key] = v; after(); }, key); syncs.forEach(s => s()); };
   const row = (...c) => h('label', { className: 'row' }, h('span', {}, f.label), ...c);
   switch (f.kind) {
     case 'number': {
@@ -282,15 +331,32 @@ function colorInputs(value, set, label) {
 }
 function paintControl(f, o, key) {
   const p = o[f.key], root = h('fieldset', {});
-  const set = (k, v) => edit(() => (p[k] = v), `${key}.${k}`);
-  const sub = (kind, k, label, extra) => control({ kind, key: k, label, ...extra }, p, `${f.key}.`);
+  const wake = () => wakeBorder(o, f.key);
+  const set = (k, v) => { edit(() => { p[k] = v; wake(); }, `${key}.${k}`); syncs.forEach(s => s()); };
+  const sub = (kind, k, label, extra) => control({ kind, key: k, label, ...extra }, p, `${f.key}.`, wake);
+  const bar = h('div', { className: 'rgb-bar', 'aria-hidden': true }); // plays the effect with the chosen colors
+  root.oninput = root.onchange = () => { if (p.mode === 'rgb') bar.style.cssText = `background:${backgroundCss(p, ctx)}`; };
   const build = () => {
     const mode = h('select', { 'aria-label': `${f.label} type`, onchange: e => { set('mode', e.target.value); build(); } },
-      Object.entries({ solid: 'Solid', gradient: 'Gradient', sensor: 'Follows a sensor', none: 'None' }).map(([value, t]) => h('option', { value, selected: p.mode === value }, t)));
+      Object.entries({ solid: 'Solid', gradient: 'Gradient', rgb: 'RGB / animated colors', sensor: 'Follows a sensor', none: 'None' }).map(([value, t]) => h('option', { value, selected: p.mode === value }, t)));
     const parts = {
       none: () => [], solid: () => [sub('color', 'color', 'Color')],
       gradient: () => [sub('color', 'color', 'From'), sub('color', 'color2', 'To'), sub('number', 'angle', 'Angle', { min: 0, max: 360, step: 1 }),
         sub('select', 'motion', 'Movement', { options: MOTIONS }), sub('number', 'time', 'Movement time (s)', { min: 0.2, max: 60, step: 0.1 })],
+      rgb: () => [
+        bar,
+        h('label', { className: 'row' }, h('span', {}, 'Use the album cover’s colors'), h('input', { type: 'checkbox', checked: p.cover, onchange: e => { set('cover', e.target.checked); build(); } })),
+        p.cover && h('p', { className: 'hint' }, 'The colors below are used while there is no cover.'),
+        h('label', { className: 'row' }, h('span', {}, 'Palette'), h('select', { onchange: e => { if (e.target.value) { set('colors', [...PALETTES[e.target.value]]); build(); } } },
+          h('option', { value: '' }, 'Custom'), Object.keys(PALETTES).map(n => h('option', { selected: String(PALETTES[n]) === String(p.colors) }, n)))),
+        h('div', { className: 'palette' }, p.colors.map((c, i) => h('div', {},
+          h('input', { type: 'color', value: c.slice(0, 7), 'aria-label': `Color ${i + 1}`, title: 'Change this color', oninput: e => set('colors', p.colors.map((x, k) => (k === i ? e.target.value + x.slice(7) : x))), onchange: build }),
+          icon('x', `Remove color ${i + 1}`, () => { set('colors', p.colors.filter((_, k) => k !== i)); build(); }, { disabled: p.colors.length === 1 }))),
+          icon('plus', 'Add a color', () => { set('colors', [...p.colors, '#ffffffff']); build(); }, { disabled: p.colors.length >= MAX_COLORS })),
+        sub('select', 'effect', 'Effect', { options: Object.fromEntries(Object.entries(RGB_EFFECTS).filter(([, v]) => !v.border || f.key === 'borderFill').map(([k, v]) => [k, v.label])) }),
+        sub('number', 'time', 'Time for all colors (s)', { min: 0.2, max: 60, step: 0.1 }), sub('number', 'angle', 'Angle', { min: 0, max: 360, step: 1 }),
+        sub('select', 'beat', 'With sound', { options: BEATS }), sub('select', 'band', 'Listen to', { options: BANDS }),
+      ],
       sensor: () => [
         sub('select', 'sensor', 'Sensor', { options: Object.fromEntries(Object.entries(SENSORS).filter(([, s]) => s.max).map(([k, s]) => [k, s.label])) }),
         h('label', { className: 'row' }, h('span', {}, 'Scale'), h('select', { onchange: e => { if (e.target.value) { set('stops', structuredClone(SCALES[e.target.value])); build(); } } }, h('option', { value: '' }, 'Custom'), Object.keys(SCALES).map(s => h('option', { selected: JSON.stringify(SCALES[s]) === JSON.stringify(p.stops) }, s)))),
@@ -303,7 +369,8 @@ function paintControl(f, o, key) {
         sub('bool', 'stepped', 'Hard steps'),
       ],
     };
-    root.replaceChildren(h('legend', {}, f.label), mode, ...parts[p.mode]());
+    root.replaceChildren(h('legend', {}, f.label), mode, ...parts[p.mode]().filter(Boolean));
+    root.onchange();
     paintIcons();
   };
   build();
@@ -374,22 +441,83 @@ function iconControl(f, o, set) {
   build();
   return h('fieldset', {}, h('legend', {}, f.label), search, grid);
 }
+// Says where the song comes from, for elements that show it.
+const source = h('p', { className: 'hint', id: 'song-source' });
+function songSource() {
+  const m = ctx.media, song = m?.title && `“${m.title}”${m.artist ? ` by ${m.artist}` : ''}${m.albumArtUrl ? '' : ' (no cover art)'}`;
+  const text = player.connected ? `Connected to NowPlaying.WebSocket. ${song || 'No song is playing.'}`
+    : `NowPlaying.WebSocket is not running, so songs are read from Windows. ${song || 'No song is playing.'}`;
+  if (source.textContent !== text) source.textContent = text;
+}
+let devices = [];
+function loadDevices() {
+  fetch('/api/audio-devices').then(r => r.json()).then(list => {
+    if (JSON.stringify(list) === JSON.stringify(devices)) return;
+    devices = list;
+    if (document.querySelector('#sound-source') && !ui.inspector.contains(document.activeElement)) inspector();
+  }).catch(e => console.warn('audio devices', e));
+}
+function soundSource() {
+  const known = ['auto', 'output', 'input', ...devices.map(d => d.id)].includes(ctx.state.audio);
+  const option = (value, text) => h('option', { value, selected: value === ctx.state.audio }, text);
+  const list = input => devices.filter(d => d.input === input).map(d => option(d.id, d.name));
+  return h('label', { className: 'row' }, h('span', {}, 'Sound source'), h('select', { id: 'sound-source', onchange: e => edit(() => (ctx.state.audio = e.target.value)) },
+    option('auto', 'Automatic'), !known && option(ctx.state.audio, 'Unplugged device'),
+    h('optgroup', { label: 'Outputs (what you hear)' }, option('output', 'Default output'), list(false)),
+    h('optgroup', { label: 'Inputs (microphone, line in)' }, option('input', 'Default input'), list(true))));
+}
+function rulesControl() {
+  const root = h('div', {}), rules = () => ctx.state.auto;
+  const change = list => { edit(() => (ctx.state.auto = list)); build(); };
+  const build = () => {
+    root.replaceChildren(h('p', { className: 'hint' }, 'The first rule that applies picks the preset on the LCD. When none does, the LCD shows the preset you have open here.'),
+      ...rules().map((r, i) => {
+        const row = (label, input) => h('label', { className: 'row' }, h('span', {}, label), input);
+        const set = (key, value) => change(rules().map((x, k) => (k === i ? { ...x, [key]: value } : x)));
+        const pick = (key, label, options) => row(label, h('select', { onchange: e => set(key, e.target.value) }, options.map(([value, text]) => h('option', { value, selected: r[key] === value }, text))));
+        const time = (key, label) => row(label, h('input', { type: 'time', value: r[key], onchange: e => e.target.value && set(key, e.target.value) }));
+        return h('fieldset', {}, h('legend', {}, `Rule ${i + 1}`), pick('when', 'When', Object.entries(RULES)),
+          ...(r.when === 'sensor' ? [pick('sensor', 'Reading', Object.entries(SENSORS).filter(([k, s]) => s.max && !/^(audio|track)/.test(k)).map(([k, s]) => [k, `${s.label} (${s.unit})`])),
+            row('Reaches', h('input', { type: 'number', step: 'any', value: r.at, onchange: e => Number.isFinite(e.target.valueAsNumber) && set('at', e.target.valueAsNumber) }))] : []),
+          ...(r.when === 'time' ? [time('from', 'From'), time('to', 'Until')] : []),
+          pick('preset', 'Show', ctx.state.presets.map(p => [p.id, p.name])),
+          h('div', { className: 'buttons' }, h('button', { type: 'button', disabled: !i, onclick: () => change(rules().toSpliced(i - 1, 2, r, rules()[i - 1])) }, 'Move up'), h('button', { type: 'button', onclick: () => change(rules().toSpliced(i, 1)) }, 'Remove rule')));
+      }),
+      h('button', { type: 'button', disabled: rules().length >= 20, onclick: () => change([...rules(), rule({}, cur().id)]) }, 'Add rule'));
+  };
+  build();
+  return root;
+}
+function severalInspector() {
+  const els = picked(), grouped = els.every(e => e.group && e.group === els[0].group);
+  const buttons = (...list) => h('div', { className: 'buttons' }, list.map(([text, onclick, disabled = false]) => h('button', { type: 'button', onclick, disabled }, text)));
+  return [h('h2', {}, `${els.length} elements`), h('p', { className: 'hint' }, 'Drag or use the arrow keys to move them together. Shift + click adds or removes one. Double-click picks one out of a group.'),
+    h('fieldset', {}, h('legend', {}, 'Align'), buttons(['Left', () => align('x', 'start')], ['Center', () => align('x', 'middle')], ['Right', () => align('x', 'end')]),
+      buttons(['Top', () => align('y', 'start')], ['Middle', () => align('y', 'middle')], ['Bottom', () => align('y', 'end')])),
+    h('fieldset', {}, h('legend', {}, 'Equal gaps'), buttons(['Across', () => align('x', 'spread'), els.length < 3], ['Down', () => align('y', 'spread'), els.length < 3])),
+    buttons(['Group', () => setGroup(newId()), grouped], ['Ungroup', () => setGroup(''), !els.some(e => e.group)])];
+}
 const closed = new Set(['Animation', 'React to sensors or sound', 'Custom CSS']); // sections the user keeps folded
 function inspector() {
   syncs = [];
   const el = find(), o = el ?? cur().bg, target = el ?? cur();
   const group = (title, fields, on = o) => h('details', { open: !closed.has(title), ontoggle: e => (e.target.open ? closed.delete(title) : closed.add(title)) }, h('summary', {}, title), fields.filter(f => !f.under).map(f => control(f, on)));
+  if (also.size) return ui.inspector.replaceChildren(...severalInspector());
+  if (!el || TYPES[el.type].group === 'Audio') loadDevices();
+  const section = (title, ...content) => h('details', { open: !closed.has(title), ontoggle: e => (e.target.open ? closed.delete(title) : closed.add(title)) }, h('summary', {}, title), ...content);
   const gpus = ctx.data?.gpus ?? [];
   ui.inspector.replaceChildren(
     control({ kind: 'text', key: 'name', label: el ? 'Name' : 'Preset name' }, target), ...[cssNotice()].filter(Boolean),
     ...(el ? [
       h('div', { className: 'buttons' }, ['x', 'y'].map(k => h('button', { type: 'button', onclick: () => { edit(() => (el[k] = SIZE / 2)); box(); syncs.forEach(s => s()); } }, k === 'x' ? 'Center across' : 'Center down'))),
-      group(TYPES[el.type].name, TYPES[el.type].fields), ...Object.entries(COMMON_GROUPS).map(([title, fields]) => group(title, fields)),
-    ] : [group('Background', BACKGROUND), group('Custom CSS', [CSS_FIELD], cur()), gpus.length > 1 && control({ kind: 'select', key: 'gpu', label: 'GPU to show', options: { auto: 'Busiest', ...Object.fromEntries(gpus.map((g, i) => [i, g.name ?? `GPU ${i + 1}`])) } }, ctx.state)].filter(Boolean)));
+      TYPES[el.type].group === 'Audio' && source, TYPES[el.type].group === 'Audio' && soundSource(), group(TYPES[el.type].name, TYPES[el.type].fields), ...Object.entries(COMMON_GROUPS).map(([title, fields]) => group(title, fields)),
+    ].filter(Boolean) : [group('Background', BACKGROUND), group('Custom CSS', [CSS_FIELD], cur()), section('Automatic switching', rulesControl()), section('Sound', soundSource()), gpus.length > 1 && control({ kind: 'select', key: 'gpu', label: 'GPU to show', options: { auto: 'Busiest', ...Object.fromEntries(gpus.map((g, i) => [i, g.name ?? `GPU ${i + 1}`])) } }, ctx.state)].filter(Boolean)));
   paintIcons();
 }
 function show() {
   if (!find()) selected = 'bg';
+  if (selected === 'bg') also.clear();
+  for (const id of also) if (!cur().elements.some(e => e.id === id)) also.delete(id);
   lists();
   inspector();
   box();
@@ -412,8 +540,11 @@ ui.box.lastChild.dataset.handle = 'turn';
 
 function box() {
   const e = find();
+  const place = e => `left:${e.x - e.w / 2}px;top:${e.y - e.h / 2}px;width:${e.w}px;height:${e.h}px;transform:rotate(${e.rot}deg)`;
   ui.box.hidden = !e || e.hidden || e.locked;
-  if (e) ui.box.style.cssText = `left:${e.x - e.w / 2}px;top:${e.y - e.h / 2}px;width:${e.w}px;height:${e.h}px;transform:rotate(${e.rot}deg)`;
+  ui.box.classList.toggle('one-of-many', also.size > 0); // no handles: resizing and rotating work on one element
+  if (e) ui.box.style.cssText = place(e);
+  ui.others.replaceChildren(...picked().filter(o => o !== e && !o.hidden).map(o => h('div', { className: 'box', style: place(o) })));
 }
 const turn = (x, y, d) => { const a = (d * Math.PI) / 180; return [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)]; };
 function snap(value, half, others) {
@@ -427,11 +558,13 @@ ui.main.addEventListener('pointerdown', down => {
   const handle = down.target.dataset?.handle, hit = down.target.closest?.('.el');
   if (!handle) {
     if (!hit) return select('bg');
-    if (hit.dataset.id !== selected) select(hit.dataset.id);
+    if (down.shiftKey || down.ctrlKey) return toggle(hit.dataset.id);
+    if (also.has(hit.dataset.id)) { also.add(selected); also.delete(hit.dataset.id); selected = hit.dataset.id; } // drag by this one
+    else if (hit.dataset.id !== selected) select(hit.dataset.id);
   }
   down.preventDefault();
   document.activeElement?.blur();
-  const e = find(), s = { ...e }, id = `drag${down.timeStamp}`, bounds = ui.canvas.getBoundingClientRect();
+  const e = find(), s = { ...e }, rest = picked().filter(o => o !== e && !o.locked).map(o => [o, o.x, o.y]), id = `drag${down.timeStamp}`, bounds = ui.canvas.getBoundingClientRect();
   ui.main.setPointerCapture(down.pointerId);
   const move = ev => {
     const dx = (ev.clientX - down.clientX) / scale, dy = (ev.clientY - down.clientY) / scale;
@@ -452,11 +585,12 @@ ui.main.addEventListener('pointerdown', down => {
         e.x = s.x + cx;
         e.y = s.y + cy;
       } else {
-        const others = cur().elements.filter(o => o !== e && !o.hidden);
+        const others = cur().elements.filter(o => o !== e && !o.hidden && !also.has(o.id));
         const [, x, gx] = ev.altKey ? [0, s.x + dx, null] : snap(s.x + dx, e.w / 2, others.map(o => o.x));
         const [, y, gy] = ev.altKey ? [0, s.y + dy, null] : snap(s.y + dy, e.h / 2, others.map(o => o.y));
         e.x = Math.round(x);
         e.y = Math.round(y);
+        for (const [o, ox, oy] of rest) { o.x = ox + e.x - s.x; o.y = oy + e.y - s.y; }
         ui.guideX.hidden = gx == null;
         ui.guideX.style.left = `${gx}px`;
         ui.guideY.hidden = gy == null;
@@ -473,22 +607,36 @@ ui.main.addEventListener('pointerdown', down => {
   ui.main.addEventListener('pointercancel', up, stop);
 });
 
+ui.main.addEventListener('dblclick', ev => {
+  const hit = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.clip .el'); // the event itself goes to main, which holds the pointer
+  if (!hit) return;
+  selected = hit.dataset.id;
+  also.clear();
+  show();
+});
+
 let clipboard;
 addEventListener('keydown', ev => {
-  if (ev.target.matches('input:not([type=checkbox]):not([type=range]),select,textarea') || help.open) return;
+  if (ev.target.matches('input:not([type=checkbox]):not([type=range]),select,textarea') || help.open || readyMade.open) return;
   const e = find(), k = ev.key.toLowerCase(), arrows = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
   let done = true;
   if (ev.ctrlKey && k === 'z') ev.shiftKey ? travel(redoStack, undoStack) : travel(undoStack, redoStack);
   else if (ev.ctrlKey && k === 'y') travel(redoStack, undoStack);
   else if (ev.ctrlKey && k === 'v' && clipboard) paste(clipboard);
-  else if (!e) done = false;
-  else if (ev.ctrlKey && k === 'c') clipboard = { ...structuredClone(e), css: cur().cssBlocked ? '' : e.css }; // blocked CSS must not leave its preset
+  else if (ev.ctrlKey && k === 'a' && cur().elements.length) {
+    const ids = cur().elements.map(x => x.id);
+    selected = ids.pop();
+    also.clear();
+    ids.forEach(x => also.add(x));
+    show();
+  } else if (!e) done = false;
+  else if (ev.ctrlKey && k === 'c') clipboard = picked().map(x => ({ ...structuredClone(x), css: cur().cssBlocked ? '' : x.css })); // blocked CSS must not leave its preset
   else if (ev.ctrlKey && k === 'd') duplicate();
   else if (k === 'delete' || k === 'backspace') remove();
   else if (k === 'escape') select('bg');
-  else if (arrows[k] && !e.locked && ev.target.type !== 'range') {
+  else if (arrows[k] && picked().some(x => !x.locked) && ev.target.type !== 'range') {
     const step = ev.shiftKey ? 10 : 1;
-    edit(() => { e.x += arrows[k][0] * step; e.y += arrows[k][1] * step; }, `${e.id}.nudge`);
+    edit(() => picked().filter(x => !x.locked).forEach(x => { x.x += arrows[k][0] * step; x.y += arrows[k][1] * step; }), `${e.id}.nudge`);
     box();
     syncs.forEach(f => f());
   } else done = false;
@@ -502,6 +650,9 @@ connect(() => {
   if (!ready) return;
   ui.clip.classList.toggle('square', ctx.data?.screen?.shape === 'square');
   stage.draw(cur());
+  songSource();
+  const onScreen = lcdPreset(), text = onScreen === cur() ? '' : `The LCD shows “${onScreen.name}” (automatic switching)`;
+  if (ui.showing.textContent !== text) ui.showing.textContent = text;
 }, saved => {
   if (saved?.from === me) return;
   try {

@@ -1,5 +1,5 @@
 use lcd_studio::PORT;
-use std::{process::Command, sync::Arc};
+use std::{process::Command, sync::Arc, thread::sleep, time::Duration};
 use tray_icon::{
     Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent,
     menu::{Menu, MenuEvent, MenuItem},
@@ -16,13 +16,20 @@ pub fn run() {
     let item = |id: &str, text: &str| MenuItem::with_id(id, text, true, None);
     let menu = Menu::with_items(&[&item("open", "Open editor"), &item("cam", "Add to NZXT CAM"), &item("quit", "Quit")]).expect("tray menu");
     let icon = Icon::from_resource(32512, None).expect("app icon"); // the id tauri-build gives the icon
-    let _tray = TrayIconBuilder::new()
-        .with_tooltip("LCD Studio")
-        .with_icon(icon)
-        .with_menu(Box::new(menu))
-        .with_menu_on_left_click(false)
-        .build()
-        .expect("tray icon");
+    // At sign-in the taskbar may not be ready yet; the LCD page must keep running until it is.
+    let _tray = loop {
+        let tray = TrayIconBuilder::new()
+            .with_tooltip("LCD Studio")
+            .with_icon(icon.clone())
+            .with_menu(Box::new(menu.clone()))
+            .with_menu_on_left_click(false)
+            .build();
+        match tray {
+            Ok(tray) => break tray,
+            Err(e) => eprintln!("tray icon: {e}"),
+        }
+        sleep(Duration::from_secs(2));
+    };
 
     MenuEvent::set_event_handler(Some(Arc::new(|e: MenuEvent| match e.id.as_ref() {
         "open" => open_editor(),

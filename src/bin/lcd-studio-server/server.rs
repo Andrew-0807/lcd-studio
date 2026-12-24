@@ -18,7 +18,7 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
-use tokio::sync::watch;
+use tokio::{io::{AsyncReadExt, AsyncWriteExt}, sync::watch};
 use tokio_stream::{Stream, StreamExt, wrappers::WatchStream};
 use tower_http::services::ServeDir;
 
@@ -31,8 +31,8 @@ pub struct Hub {
     state: watch::Sender<String>,
     save: tokio::sync::Mutex<()>,
     relayed: Mutex<Option<Instant>>,
-    /// (content type, bytes) of the current cover
-    pub art: Mutex<(String, Vec<u8>)>,
+    /// The current cover, an image file
+    pub art: Mutex<Vec<u8>>,
 }
 
 impl Hub {
@@ -65,6 +65,13 @@ impl Hub {
         self.monitoring.receiver_count() > 0
     }
 
+    /// The sound source picked in the editor: "auto", "output", "input" or a device id.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn audio_source(&self) -> String {
+        let state: Value = serde_json::from_str(&self.state.borrow()).unwrap_or_default();
+        state["audio"].as_str().unwrap_or("auto").to_owned()
+    }
+
     /// CAM's own readings (they include the coolant) beat ours while they keep coming.
     pub fn cam_is_feeding(&self) -> bool {
         self.relayed.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_secs(3))
@@ -87,6 +94,8 @@ pub fn router(hub: Arc<Hub>) -> Router {
         .route("/api/monitoring", post(relay_monitoring))
         .route("/api/media", post(upload).layer(DefaultBodyLimit::max(300 << 20)))
         .route("/album-art", get(album_art))
+        .route("/app-cover", get(app_cover))
+        .route("/api/audio-devices", get(audio_devices))
         .nest_service("/media", media)
         .layer(middleware::from_fn(guard))
         .with_state(hub)
@@ -246,12 +255,63 @@ async fn upload(State(hub): State<Arc<Hub>>, headers: HeaderMap, body: Bytes) ->
 }
 
 async fn album_art(State(hub): State<Arc<Hub>>) -> Response {
-    let (kind, bytes) = hub.art.lock().unwrap().clone();
-    // The type comes from whichever app is playing; anything but an image would run on our origin.
-    if !matches!(kind.as_str(), "image/png" | "image/jpeg" | "image/jpg" | "image/webp" | "image/gif" | "image/bmp") {
-        return StatusCode::NOT_FOUND.into_response();
+    let bytes = hub.art.lock().unwrap().clone();
+    match image_type(&bytes) {
+        Some(kind) => ([(header::CONTENT_TYPE, kind)], bytes).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
     }
-    ([(header::CONTENT_TYPE, kind)], bytes).into_response()
+}
+
+/// The cover NowPlaying.WebSocket serves, from our own origin so that the pages may read its colors.
+async fn app_cover() -> Response {
+    let fetched = tokio::time::timeout(Duration::from_secs(3), fetch_app_cover()).await;
+    match fetched.ok().and_then(Result::ok).and_then(|reply| image_type(body_of(&reply)?).map(|kind| (kind, body_of(&reply).unwrap_or_default().to_vec()))) {
+        Some((kind, bytes)) => ([(header::CONTENT_TYPE, kind)], bytes).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+// shortcut: HTTP/1.0 without chunked replies, use an HTTP client if the app ever sends those.
+async fn fetch_app_cover() -> io::Result<Vec<u8>> {
+    let mut socket = tokio::net::TcpStream::connect("localhost:27871").await?;
+    socket.write_all(b"GET /album-art HTTP/1.0\r\nHost: localhost:27871\r\nConnection: close\r\n\r\n").await?;
+    let mut reply = Vec::new();
+    socket.take(20 << 20).read_to_end(&mut reply).await?;
+    Ok(reply)
+}
+
+fn body_of(reply: &[u8]) -> Option<&[u8]> {
+    reply.windows(4).position(|w| w == b"\r\n\r\n").map(|at| &reply[at + 4..])
+}
+
+/// [{id, name, input}], empty where sound cannot be captured.
+async fn audio_devices() -> Response {
+    #[cfg(windows)]
+    let list = tokio::task::spawn_blocking(crate::media::devices).await.unwrap_or_default();
+    #[cfg(not(windows))]
+    let list = Vec::<Value>::new();
+    axum::Json(list).into_response()
+}
+
+/// Read from the bytes: players often name no type or a wrong one, and anything but an image would run on our origin.
+fn image_type(bytes: &[u8]) -> Option<&'static str> {
+    match bytes {
+        [0x89, b'P', b'N', b'G', ..] => Some("image/png"),
+        [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
+        [b'G', b'I', b'F', b'8', ..] => Some("image/gif"),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("image/webp"),
+        [b'B', b'M', ..] => Some("image/bmp"),
+        _ => None,
+    }
+}
+
+#[test]
+fn covers_are_recognised_by_their_bytes() {
+    assert_eq!(image_type(b"\x89PNG\r\n"), Some("image/png"));
+    assert_eq!(image_type(b"\xff\xd8\xff\xe0"), Some("image/jpeg"));
+    assert_eq!(image_type(b"RIFF1234WEBPVP8 "), Some("image/webp"));
+    assert_eq!(image_type(b"<html><script>"), None);
+    assert_eq!(image_type(b""), None);
 }
 
 #[test]
